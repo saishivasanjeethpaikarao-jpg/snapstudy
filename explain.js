@@ -1210,7 +1210,16 @@
       state.playing = false;
       state.showCheck = true;
       renderWorld();
-      updateDock(false, 'Your turn!', state.explanation.check.question);
+      var qIntro =
+        state.language === 'hinglish'
+          ? 'Bahut badhiya! Chalo ab ek quick check karte hain. '
+          : "Great job! Now let's do a quick check. ";
+      var qSpoken = qIntro + state.explanation.check.question;
+      updateDock(true, 'Your turn!', qSpoken);
+      var qSpans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
+      speakSynced(qSpoken, qSpans, function () {
+        updateDock(false, 'Your turn!', qSpoken, true);
+      });
       requestAnimationFrame(function () {
         reflowBoardLayout();
         var checkEl = document.getElementById('exCheckNode');
@@ -1226,6 +1235,30 @@
     }
   }
 
+  function spokenStepText(step, idx, total) {
+    var body = (step && step.say ? String(step.say) : '').trim();
+    if (!body) return '';
+    // Avoid doubling a bridge if the model already opened with one
+    if (/^(first|next|then|now|finally|lastly|pehle|ab |aur |uske baad)/i.test(body)) {
+      return body;
+    }
+    var heading = step && step.heading ? String(step.heading).replace(/[?!.]+$/, '').trim() : '';
+    if (state.language === 'hinglish') {
+      if (idx === 0) return 'Pehle, ' + (heading ? heading + '. ' : '') + body;
+      if (idx === total - 1) return 'Aur aakhir mein, ' + (heading ? heading + '. ' : '') + body;
+      var hiBridges = ['Ab next dekhte hain, ', 'Uske baad, ', 'Ab aage, '];
+      return hiBridges[idx % hiBridges.length] + (heading ? heading + '. ' : '') + body;
+    }
+    if (idx === 0) return 'First, ' + (heading ? heading + '. ' : '') + body;
+    if (idx === total - 1) return 'And finally, ' + (heading ? heading + '. ' : '') + body;
+    var enBridges = ['Next, ', 'Then, ', 'Now let us look at '];
+    var prefix = enBridges[idx % enBridges.length];
+    if (prefix === 'Now let us look at ' && heading) {
+      return prefix + heading + '. ' + body;
+    }
+    return prefix + (heading ? heading + '. ' : '') + body;
+  }
+
   function animateStepNode(idx) {
     if (!state.explanation) return;
     var step = state.explanation.steps[idx];
@@ -1236,13 +1269,15 @@
     state.boardTypingDone = false;
     state.voiceDone = false;
 
+    var spoken = spokenStepText(step, idx, state.explanation.steps.length);
+
     // Wait one tick so layout heights settle, then glide camera smoothly right to this node
     requestAnimationFrame(function () {
       reflowBoardLayout();
       if (state.layoutPositions[idx]) focusBox(state.layoutPositions[idx]);
     });
 
-    updateDock(true, 'Speaking...', step.say);
+    updateDock(true, 'Speaking...', spoken);
 
     // 1. Live pencil-tip writing on the board
     var typedSpan = document.getElementById('exTyped-' + idx);
@@ -1272,8 +1307,8 @@
     // 2. Real-time voice + word-by-word karaoke caption sync
     var wordSpans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
     var finishLabel = idx === state.explanation.steps.length - 1 ? 'Quiz next!' : 'Next ready';
-    var voiceStarted = speakSynced(step.say, wordSpans, function () {
-      updateDock(false, finishLabel, step.say, true);
+    var voiceStarted = speakSynced(spoken, wordSpans, function () {
+      updateDock(false, finishLabel, spoken, true);
       state.voiceDone = true;
       maybeAutoAdvance(idx);
     });
@@ -1288,7 +1323,7 @@
           wordIdx += 1;
         } else {
           clearInterval(wordInterval);
-          updateDock(false, finishLabel, step.say, true);
+          updateDock(false, finishLabel, spoken, true);
           state.voiceDone = true;
           maybeAutoAdvance(idx);
         }

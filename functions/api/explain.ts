@@ -176,7 +176,10 @@ async function callGenerateContent(options: {
   const url = API_ROOT + '/models/' + encodeURIComponent(options.model) + ':generateContent';
 
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 1600,
+    // A lesson plan is a long JSON object and the model also spends tokens
+    // thinking; 1600 was used up before the plan was written, so the reply
+    // arrived as a single "[".
+    maxOutputTokens: 4000,
     thinkingConfig: { thinkingLevel: 'minimal' },
   };
   if (options.jsonMode) generationConfig.responseMimeType = 'application/json';
@@ -816,6 +819,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     let checked = parsed ? validateExplanation(parsed, language) : { ok: false as const, problems: ['not JSON'] };
 
     if (!checked.ok) {
+      console.error('[gemma-explain] unreadable: ' + checked.problems.join('; ') + ' | raw: ' + firstRaw.slice(0, 1500));
       const repair = await askWithOptionalImage({
         env,
         apiKey,

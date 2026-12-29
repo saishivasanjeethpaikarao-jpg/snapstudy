@@ -962,6 +962,7 @@
   gap: 4px;
   min-height: 28px;
   padding: 0 9px;
+  margin-bottom: 22px;
   border: 1px solid rgba(18, 32, 59, 0.1);
   border-radius: 980px;
   background: #fff;
@@ -996,6 +997,11 @@
   text-align: center;
   max-height: 58px;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.ex-karaoke::-webkit-scrollbar {
+  display: none;
 }
 
 .ex-kword {
@@ -1130,16 +1136,59 @@
   background: #f5f3ea;
 }
 
-/* Mobile compact layout (390px) */
+/* Mobile compact layout (390px) — fits every pill with zero clipping */
 @media (max-width: 520px) {
+  .ex-head {
+    padding: max(8px, env(safe-area-inset-top)) 8px 6px;
+    gap: 4px;
+  }
+  .ex-head-left,
+  .ex-head-right {
+    gap: 3px;
+  }
+  .ex-icon-btn {
+    min-width: 30px;
+    min-height: 30px;
+    font-size: 15px;
+  }
+  .ex-zoom-pill {
+    padding: 1px;
+  }
+  .ex-zoom-pill button {
+    min-width: 20px;
+    height: 24px;
+    font-size: 12px;
+    padding: 0 2px;
+  }
+  .ex-zoom-val {
+    min-width: 28px;
+    font-size: 9.5px;
+  }
+  .ex-mode-seg button {
+    min-height: 26px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+  .ex-end-btn,
+  .ex-speed-btn {
+    min-height: 28px;
+    padding: 0 7px;
+    font-size: 10px;
+  }
+  .ex-head-title {
+    display: none;
+  }
+  .ex-hud-mock {
+    top: 52px;
+  }
   .ex-dock {
     padding: 0 8px calc(8px + env(safe-area-inset-bottom));
     gap: 6px;
   }
   .ex-avatar-wrap,
   .ex-avatar-ring {
-    width: 46px;
-    height: 46px;
+    width: 44px;
+    height: 44px;
   }
   .ex-follow-btn {
     display: none;
@@ -1150,24 +1199,12 @@
   }
   .ex-karaoke {
     font-size: 12.5px;
-    max-height: 48px;
+    max-height: 46px;
   }
   .ex-round-btn {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     font-size: 13px;
-  }
-  .ex-mode-seg button {
-    padding: 0 7px;
-    font-size: 10.5px;
-  }
-  .ex-end-btn,
-  .ex-speed-btn {
-    padding: 0 8px;
-    font-size: 10.5px;
-  }
-  .ex-head-title {
-    display: none;
   }
 }
 
@@ -1256,9 +1293,10 @@
   white-space: nowrap;
   background: #12203b;
   color: #fff;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 980px;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+  z-index: 2;
 }

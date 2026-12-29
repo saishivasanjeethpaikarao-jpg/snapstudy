@@ -531,8 +531,9 @@
     var vw = state.stageEl.clientWidth || 390;
     var vh = state.stageEl.clientHeight || 520;
     var topInset = 66;
+    var bottomInset = 152; // clears floating bottom ASK dock completely!
     var zx = (vw - 24) / maxX;
-    var zy = (vh - topInset - 28) / maxY;
+    var zy = (vh - topInset - bottomInset) / maxY;
     state.zoom = Math.max(0.24, Math.min(0.95, Math.round(Math.min(zx, zy) * 100) / 100));
     state.camX = (vw - maxX * state.zoom) / 2;
     state.camY = topInset;
@@ -1653,7 +1654,7 @@
       var askInput = el('input', {
         type: 'text',
         class: 'ex-ask-input',
-        placeholder: 'Type a message or ask anything...',
+        placeholder: 'Ask anything...',
         'aria-label': 'Ask the tutor a question',
         maxlength: '240',
       });
@@ -1913,7 +1914,7 @@
         type: 'button',
         class: 'ex-icon-btn',
         'data-act': 'mute',
-        style: 'min-width:34px;min-height:34px;font-size:15px',
+        style: 'min-width:30px;min-height:30px;font-size:14px',
         'aria-label': 'Mute voice',
         text: '🔊',
         onClick: function () {

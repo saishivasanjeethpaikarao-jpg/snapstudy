@@ -817,8 +817,8 @@ function radialSVG(N){
 }
 function diagramSVG(nodes,edges,layout){
  const N=(nodes||[]).map(x=>{if(x&&typeof x==='object')return {t:String(x.t||x.label||'').slice(0,38),g:GLYPH[x.g]?x.g:''};return {t:String(x||'').slice(0,38),g:''};}).filter(x=>x.t).slice(0,6);
+ if(layout==='compare'&&N.length>=2)return compareSVG(N);
  if(N.length<3)return '';
- if(layout==='compare')return compareSVG(N);
  if(layout==='radial')return radialSVG(N);
  const bw=196,bh=44,gap=30,W=300,H=N.length*bh+(N.length-1)*gap+18;
  const pos=N.map((_,i)=>({x:(i%2?W-bw-10:10),y:9+i*(bh+gap)}));

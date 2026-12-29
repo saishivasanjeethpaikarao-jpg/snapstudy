@@ -701,7 +701,9 @@ function sanitizeVis(raw: unknown): Record<string, unknown> | null {
       nodes.push({ t, g: GLYPHS.indexOf(g) >= 0 ? g : '' });
       if (nodes.length >= 6) break;
     }
-    if (nodes.length < 3) return null;
+    const askedLayout = cleanString(vis.layout, 12).toLowerCase();
+    const layout = ['chain', 'compare', 'radial'].indexOf(askedLayout) >= 0 ? askedLayout : 'chain';
+    if (nodes.length < (layout === 'compare' ? 2 : 3)) return null;
     const edges: [number, number][] = [];
     for (const entry of Array.isArray(vis.edges) ? vis.edges : []) {
       if (!Array.isArray(entry) || entry.length < 2) continue;
@@ -712,8 +714,6 @@ function sanitizeVis(raw: unknown): Record<string, unknown> | null {
       edges.push([from, to]);
       if (edges.length >= 8) break;
     }
-    const asked = cleanString(vis.layout, 12).toLowerCase();
-    const layout = ['chain', 'compare', 'radial'].indexOf(asked) >= 0 ? asked : 'chain';
     return { type, nodes, layout, edges: edges.length ? edges : nodes.slice(1).map((_, i) => [i, i + 1] as [number, number]) };
   }
   if (type === 'list' || type === 'process') {

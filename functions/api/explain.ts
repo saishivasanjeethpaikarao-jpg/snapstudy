@@ -521,7 +521,16 @@ function parseJsonLoose(raw: string): unknown {
 
   for (const candidate of [block, repairJsonText(block)]) {
     try {
-      return JSON.parse(candidate);
+      const parsed = JSON.parse(candidate);
+      // Gemma sometimes wraps the whole answer in a one-item array; take the
+      // object inside so the shape check sees the explanation it expects.
+      if (Array.isArray(parsed)) {
+        const wrapper = parsed.find(
+          (item) => item && typeof item === 'object' && !Array.isArray(item) && 'explanation' in (item as Record<string, unknown>)
+        );
+        if (wrapper) return wrapper;
+      }
+      return parsed;
     } catch {
       // try repaired candidate
     }

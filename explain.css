@@ -603,13 +603,14 @@
 .ex-avatar-bubble {
   position: absolute;
   bottom: 64px;
-  left: 0;
+  left: 50%;
+  transform: translateX(-50%);
   white-space: nowrap;
   background: #12203b;
   color: #fff;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  padding: 4px 9px;
+  padding: 3px 8px;
   border-radius: 980px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
   z-index: 4;
@@ -619,10 +620,11 @@
 .ex-avatar-bubble::after {
   content: '';
   position: absolute;
-  bottom: -4px;
-  left: 20px;
-  width: 8px;
-  height: 8px;
+  bottom: -3px;
+  left: 50%;
+  margin-left: -4px;
+  width: 7px;
+  height: 7px;
   background: #12203b;
   transform: rotate(45deg);
 }
@@ -733,7 +735,7 @@
 .ex-circle-wrap {
   position: relative;
   display: inline-block;
-  padding: 8px 20px;
+  padding: 12px 26px;
 }
 
 .ex-circle-svg {
@@ -747,10 +749,10 @@
 .ex-circle-svg path {
   fill: none;
   stroke: #0071e3;
-  stroke-width: 2.8;
+  stroke-width: 2.6;
   stroke-linecap: round;
-  stroke-dasharray: 420;
-  stroke-dashoffset: 420;
+  stroke-dasharray: 560;
+  stroke-dashoffset: 560;
   animation: ex-draw-ring 0.9s 0.25s ease-out forwards;
 }
 

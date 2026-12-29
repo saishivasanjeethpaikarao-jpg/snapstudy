@@ -216,10 +216,11 @@
     var ns = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 220 76');
+    svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('class', 'ex-circle-svg');
     svg.setAttribute('aria-hidden', 'true');
     var path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', 'M18 42 C14 14, 198 6, 204 36 C210 64, 22 72, 16 40');
+    path.setAttribute('d', 'M10 39 C8 8, 212 6, 212 38 C212 70, 10 70, 10 37');
     svg.appendChild(path);
 
     return el('div', { class: 'ex-vis-keyword' }, [

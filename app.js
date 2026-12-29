@@ -1,386 +1,1454 @@
 'use strict';
+const APP={name:'Snapstudy'};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* stroke icon set (no emoji) */
+const IC_PATHS={
+ sparkle:'<path d="M12 3.5 13.9 9.1 19.5 11l-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9Z"/>',
+ cards:'<rect x="5" y="7" width="12.5" height="13" rx="2.5"/><path d="M8.5 7V5.5A2.5 2.5 0 0 1 11 3h6a2.5 2.5 0 0 1 2.5 2.5V15a2.5 2.5 0 0 1-2 2.45"/>',
+ share:'<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/>',
+ bm:'<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
+ flag:'<path d="M6 21V4"/><path d="M6 5h11l-2.5 3.5L17 12H6"/>',
+ comment:'<path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 21l1.9-5.6a8.38 8.38 0 0 1-.9-3.9 8.5 8.5 0 0 1 8.5-8.5 8.5 8.5 0 0 1 8.5 8.5Z"/>',
+ flame:'<path d="M12 3.5s5.5 4.6 5.5 9.3a5.5 5.5 0 0 1-11 0c0-2 1-3.9 2.3-5.3.3 1.2 1 2.2 2 2.7C10.5 7.5 11 5.3 12 3.5Z"/>'
+};
+const ic=(n,s=17)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC_PATHS[n]||''}</svg>`;
+const IC_PLAY='<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z"/></svg>';
+const HEART_P='M12 20.7C6.2 16.7 3.2 13.4 3.2 9.9 3.2 7.3 5.2 5.2 7.8 5.2c1.7 0 3.2.9 4.2 2.3 1-1.4 2.5-2.3 4.2-2.3 2.6 0 4.6 2.1 4.6 4.7 0 3.5-3 6.8-8.8 10.8Z';
+const heartSVG=f=>f?`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${HEART_P}"/></svg>`:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="${HEART_P}"/></svg>`;
+function isLiked(id){return !!store.get('ss:likes',{})[id]}
+function isSaved(id){return !!store.get('ss:saved',{})[id]}
+function lid(id){return (CUST?String(CUST._id||'x'):'ch'+CHI)+':'+id}
+function setSave(id,on){const m=store.get('ss:saved',{});if(on)m[id]=Date.now();else delete m[id];store.set('ss:saved',m)}
+function renderLike(b,on){b.classList.toggle('liked',on);const r=b.querySelector('.ric');if(r)r.innerHTML=heartSVG(on);else b.innerHTML=heartSVG(on);const c=b.querySelector('.rc');if(c){c.hidden=!on;c.textContent='1'}}
+function setLike(id,on){
+ const m=store.get('ss:likes',{});
+ if(on)m[id]=Date.now();else delete m[id];
+ store.set('ss:likes',m);
+ document.querySelectorAll('[data-like]').forEach(b=>{
+  if(b.dataset.like!==id)return;
+  renderLike(b,on);
+ });
+}
+function burstAt(sec,x,y){
+ if(!sec)return;
+ const d=document.createElement('div');d.className='burst';
+ d.style.left=x+'px';d.style.top=y+'px';
+ d.innerHTML=`<svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="${HEART_P}"/></svg>`;
+ sec.appendChild(d);
+ d.addEventListener('animationend',()=>d.remove());
+}
+function likeCurrent(cx,cy){
+ const reel=R[cur];if(!reel||!reel.id)return;
+ const sec=feed().children[cur];
+ if(!isLiked(lid(reel.id)))setLike(lid(reel.id),true);
+ const sr=sec.getBoundingClientRect();
+ burstAt(sec,cx-sr.left,cy-sr.top);
+}
+const aiUid=()=>{try{const u=window.__ssUser&&window.__ssUser();return u&&u.uid||''}catch(e){return''}};
+const store={
+ get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}},
+ set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if(window.__ssDirty&&k!=='ss:syncTs')try{window.__ssDirty(k)}catch(e){}},
+ del(k){try{localStorage.removeItem(k)}catch(e){}}
+};
+let COURSE=null;
+let vk=store.get('ss:vk','en');
+let speed=store.get('ss:speed',1);
+let curTab='home';
 
-// Page to Reels. One file, no dependencies, no build step.
-// The page text and the reel come from /api/generate, which runs on the server.
+/* ---------- views ---------- */
+/* history-aware back: every forward step (tab, view, sheet) pushes a history
+   entry; Android back unwinds sheets first, then views, then tabs, and only
+   exits from Home (double back). A root sentinel entry marks the floor. */
+const navStack=[];
+let navLock=false;
+function navPush(entry){if(navLock)return;navStack.push(entry);try{history.pushState({ss:1},'')}catch(e){}}
+function navBack(expect){try{history.back()}catch(e){}
+ if(expect)setTimeout(()=>{
+  if(expect.sheet){const s=$(expect.sheet);if(s&&!s.hidden){const i=navStack.findIndex(x=>x.kind==='sheet');if(i>=0)navStack.splice(i,1);closeSheets()}}
+  else if(expect.view){const vis=[...document.querySelectorAll('.view')].find(v=>!v.hidden);if(vis&&vis.id===expect.view){const i=navStack.findIndex(x=>x.kind==='view'&&x.id===expect.view);if(i>=0)navStack.splice(i,1);applyViewLeave(expect.view)}}
+ },350)}
+function applyViewLeave(id){
+ if(id==='people'){show('main',true);setTab('profile',true)}
+ else if(id==='userPage'){show('people',true)}
+ else leaveToMain(true);
+}
+function handleRoot(){
+ if(curTab!=='home'){setTab('home',true);navStack.push({kind:'root'});try{history.pushState({ss:1},'')}catch(e){}return}
+ const now=Date.now();
+ if(now-(handleRoot.last||0)<2000){handleRoot.last=0;try{history.go(-2)}catch(e){}return}
+ handleRoot.last=now;toast('Press back again to exit');
+ navStack.push({kind:'root'});try{history.pushState({ss:1},'')}catch(e){}
+}
+window.addEventListener('popstate',()=>{
+ const top=navStack.pop();
+ if(!top)return;
+ if(top.kind==='root'){handleRoot();return}
+ if(top.kind==='sheet'){
+  const anyOpen=[...document.querySelectorAll('.sheet')].some(x=>!x.hidden&&x.id!=='onboard');
+  if(anyOpen){closeSheets();return}
+  if(navStack.length)try{history.back()}catch(e){}return;
+ }
+ if(top.kind==='view'){
+  const vis=[...document.querySelectorAll('.view')].find(v=>!v.hidden);
+  if(vis&&vis.id===top.id){applyViewLeave(top.id);return}
+  if(navStack.length)try{history.back()}catch(e){}return;
+ }
+ if(top.kind==='tab'){if(curTab!==top.prev)setTab(top.prev,true);return}
+});
+function show(id,fromPop){document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==id);const v=document.getElementById(id);if(v)v.scrollTop=0;if(!fromPop&&id!=='main')navPush({kind:'view',id})}
+function brandHTML(){return `<div class="brand"><span>${esc(APP.name)}</span></div>`}
+function setTab(t,fromPop){const prev=curTab;curTab=t;document.querySelectorAll('.tabpage').forEach(p=>p.hidden=p.id!=='tab-'+t);
+ document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+ if(t==='chat')refreshQuota();if(t==='library')renderLibrary();if(t==='profile')renderReports();
+ if(!fromPop&&t!==prev)navPush({kind:'tab',prev});}
+document.querySelectorAll('#tabbar button[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+const reelsBtn=$('#reelsBtn');if(reelsBtn)reelsBtn.onclick=()=>startForYouSafe();
 
-const MAX_EDGE = 1600;
-const MAX_BYTES = 1.5 * 1024 * 1024;
+/* ---------- progress helpers ---------- */
+function chapterProg(ch){const p=store.get('ss:p:'+ch.id,{seen:0,a:{}});let done=0;ch.reels.forEach((r,i)=>{if(r.type==='mcq'){if(p.a[r.id]!==undefined)done++}else if(p.seen>i)done++});return Math.round(100*done/ch.reels.length)}
+function courseProg(){return Math.round(COURSE.chapters.reduce((s,c)=>s+chapterProg(c),0)/COURSE.chapters.length)}
 
-const el = (id) => document.getElementById(id);
+/* ---------- toast ---------- */
+let toastT=null;
+function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
+function confetti(x,y){
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const c=document.createElement('canvas');c.className='confetti';document.body.appendChild(c);
+ const dpr=Math.min(2,devicePixelRatio||1);c.width=innerWidth*dpr;c.height=innerHeight*dpr;
+ const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
+ const cols=['#0071e3','#ffd24a','#34c759','#ff5a5f','#a78bfa'],ps=[];
+ for(let i=0;i<36;i++){const a=Math.random()*Math.PI*2,v=3+Math.random()*5;ps.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-4,s:3+Math.random()*4,c:cols[i%cols.length],r:Math.random()*Math.PI,vr:(Math.random()-.5)*.3,l:1})}
+ let t0=performance.now();const slow=window.__ssSlowConf?4:1;
+ (function tick(t){const dt=Math.min(32,t-t0)/16.7/slow;t0=t;ctx.clearRect(0,0,innerWidth,innerHeight);let alive=false;
+  for(const p of ps){if(p.l<=0)continue;alive=true;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=.22*dt;p.r+=p.vr*dt;p.l-=.012*dt;
+   ctx.save();ctx.globalAlpha=Math.max(0,p.l);ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.fillStyle=p.c;ctx.fillRect(-p.s/2,-p.s/2,p.s,p.s*1.6);ctx.restore()}
+  if(alive)requestAnimationFrame(tick);else c.remove()})(t0);
+}
 
-const state = {
-  image: null, // { base64, mimeType, previewUrl }
-  text: '',
-  reel: null,
-  cardIndex: 0,
-  answer: null,
-  busy: false,
+/* ---------- dates, streak, reviews ---------- */
+const dayStr=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>dayStr(new Date());
+const yst=()=>dayStr(new Date(Date.now()-864e5));
+function streakNow(){const s=store.get('ss:streak',{count:0,last:''});return(s.last===today()||s.last===yst())?s.count:0}
+function bumpStreak(){
+ const t=today();let s=store.get('ss:streak',{count:0,last:''});
+ if(s.last===t)return;
+ s.count=(s.last===yst())?s.count+1:1;s.last=t;store.set('ss:streak',s);
+ if([3,7,30].includes(s.count)){toast(s.count+'-day streak! Keep it going.');confetti(innerWidth/2,140)}
+ renderStreak();
+}
+function renderStreak(){const n=streakNow();const p=$('#streakp');if(p){p.hidden=n<=0;p.innerHTML=ic('flame',13)+n}}
+
+const RDAYS=[1,3,7];
+function revMap(){return store.get('ss:reviews',{})}
+function reelById(id){if(!COURSE)return null;for(const ch of COURSE.chapters)for(const r of ch.reels)if(r.id===id)return r;return null}
+function scheduleReview(id){const m=revMap();if(m[id])return;m[id]={stage:0,due:Date.now()+RDAYS[0]*864e5};store.set('ss:reviews',m)}
+function dueReviews(){const m=revMap(),now=Date.now();return Object.keys(m).filter(id=>m[id].due<=now&&m[id].stage<3&&reelById(id))}
+function reviewsDoneToday(){const d=store.get('ss:rdone',{date:'',n:0});return d.date===today()?d.n:0}
+function bumpReview(id){
+ const m=revMap();if(!m[id])return;
+ m[id].stage++;if(m[id].stage>=3)delete m[id];else m[id].due=Date.now()+RDAYS[m[id].stage]*864e5;
+ store.set('ss:reviews',m);actLog('reviews');
+ let d=store.get('ss:rdone',{date:today(),n:0});if(d.date!==today()){d.date=today();d.n=0}d.n++;store.set('ss:rdone',d);
+}
+function startReview(){
+ const left=Math.max(0,15-reviewsDoneToday());
+ const reels=dueReviews().slice(0,left).map(reelById).filter(Boolean);
+ if(!reels.length){toast(left>0?'No reviews due right now.':'Review limit reached for today.');return}
+ startReader({_id:'rev:'+today(),title:'Review session',reels},0,true);
+}
+function retryMap(){return store.get('ss:retry',{})}
+function markRetry(id){const m=retryMap();m[id]=1;store.set('ss:retry',m)}
+function clearRetry(id){const m=retryMap();if(m[id]){delete m[id];store.set('ss:retry',m)}}
+
+/* ---------- reports ---------- */
+const REASONS=['Wrong information','Typo or wording','Audio does not match the text','Confusing','Something else'];
+let repTarget=null;
+function openReport(r){
+ repTarget=r;closeSheets();
+ $('#repReel').textContent='Reel: '+((r.type==='mcq'?'Quick check':r.title)||'Reel')+(CUST?' · '+CUST.title:' · Chapter '+(CHI+1));
+ $('#repReasons').innerHTML=REASONS.map((x,i)=>`<label class="rr"><input type="radio" name="rep" value="${esc(x)}"${i===0?' checked':''}> ${esc(x)}</label>`).join('');
+ $('#repNote').value='';setMsg('#repMsg','');
+ openSheet('#repSheet');
+}
+function renderReports(){
+ const list=store.get('ss:reports',[]);
+ $('#repList').innerHTML=list.length?list.map(r=>`<div class="rep2"><span style="flex:1;min-width:0"><b>${esc(r.reel||'Reel')}</b><small>${esc(r.reason)} &middot; ${esc(r.where)} &middot; ${new Date(r.ts).toLocaleDateString()}</small>${r.note?`<small>${esc(r.note)}</small>`:''}</span><button class="del" data-rm="${r.id}">Delete</button></div>`).join(''):'<p style="padding:6px 0">No reports yet. Flag a mistake from any reel.</p>';
+ $('#repList').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{store.set('ss:reports',store.get('ss:reports',[]).filter(x=>x.id!==b.dataset.rm));renderReports()});
+}
+
+/* ---------- activity log ---------- */
+function actLog(k){const t=today();const a=store.get('ss:act',{});a[t]=a[t]||{reels:0,quizzes:0,reviews:0};a[t][k]++;store.set('ss:act',a)}
+
+/* ---------- completion hook (streak + reviews) ---------- */
+function completeReel(r){
+ bumpStreak();actLog('reels');if(r.type==='mcq')actLog('quizzes');
+ if(!reelById(r.id))return;
+ if(revMap()[r.id])bumpReview(r.id);else scheduleReview(r.id);
+}
+
+/* ---------- placement check (phase 3) ---------- */
+function startPlacement(){
+ const reels=COURSE.chapters.map(ch=>ch.reels.find(r=>r.type==='mcq')).filter(Boolean);
+ startReader({_id:'pl:'+today(),title:'Placement check',reels},0,true);
+}
+
+/* ---------- offline download (phase 3) ---------- */
+async function downloadCourse(btn){
+ btn.disabled=true;
+ const files=['data/course-c.json'];
+ COURSE.chapters.forEach(ch=>ch.reels.forEach(r=>{files.push('audio/en/'+r.id+'.mp3');files.push('audio/mi/'+r.id+'.mp3')}));
+ let c=null;try{c=await caches.open('snapstudy-media')}catch(e){}
+ let done=0;
+ for(let i=0;i<files.length;i+=6){
+  await Promise.all(files.slice(i,i+6).map(u=>c?c.add(u).catch(()=>null):fetch(u).catch(()=>null)));
+  done=Math.min(i+6,files.length);btn.textContent='Saving\u2026 '+Math.round(100*done/files.length)+'%';
+ }
+ store.set('ss:dl',{ts:Date.now(),n:files.length});
+ renderHomeTab();
+}
+
+/* ---------- for you + flashcards (phase 2) ---------- */
+function courseReelsFlat(){const out=[];if(!COURSE)return out;COURSE.chapters.forEach((ch,ci)=>ch.reels.forEach((r,ri)=>out.push({r,ci,ri})));return out}
+function unseenReels(){return courseReelsFlat().filter(({r,ci,ri})=>{const p=store.get('ss:p:'+COURSE.chapters[ci].id,{seen:0,a:{}});return r.type==='mcq'?p.a[r.id]===undefined:p.seen<=ri})}
+function shuffleA(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function mySetReels(n){
+ const out=[];
+ Object.keys(localStorage).filter(k=>k.startsWith('ss:set:')).forEach(k=>{
+  try{const s=JSON.parse(localStorage.getItem(k));
+   if(!s||!s.reels||String(s._id||'').startsWith('rev:'))return;
+   const good=s.reels.filter(r=>r&&r.type==='concept'&&r.en&&r.en.script);
+   if(good.length)out.push(good[Math.floor(Math.random()*good.length)]);
+  }catch(e){}});
+ return shuffleA(out).slice(0,n||2);
+}
+function forYouReels(){
+ const due=dueReviews();
+ const ret=Object.keys(retryMap()).filter(reelById);
+ const first=[...new Set([...due,...ret])].map(reelById).filter(Boolean);
+ const firstIds=new Set(first.map(r=>r.id));
+ const recent=store.get('ss:recent',[]);
+ const flat=courseReelsFlat().filter(x=>!firstIds.has(x.r.id));
+ const isUnseen=({r,ci,ri})=>{const p=store.get('ss:p:'+COURSE.chapters[ci].id,{seen:0,a:{}});return r.type==='mcq'?p.a[r.id]===undefined:p.seen<=ri};
+ let cand=flat.filter(x=>isUnseen(x)&&!recent.includes(x.r.id));
+ if(cand.length<6)cand=cand.concat(flat.filter(x=>!recent.includes(x.r.id)&&!cand.includes(x)));
+ if(cand.length<6)cand=cand.concat(flat.filter(x=>!cand.includes(x)));
+ shuffleA(cand);
+ // interleave chapters so consecutive reels come from different topics
+ const byCh={};cand.forEach(x=>{(byCh[x.ci]=byCh[x.ci]||[]).push(x)});
+ const mixed=[];let left=true;
+ while(left){left=false;for(const k of Object.keys(byCh)){const a=byCh[k];if(a.length){mixed.push(a.shift());if(a.length)left=true}}}
+ const out=[...first,...mixed.map(x=>x.r),...mySetReels(2)].slice(0,12);
+ store.set('ss:recent',recent.concat(out.map(r=>r&&r.id).filter(Boolean)).slice(-30));
+ return out;
+}
+function startForYou(){
+ const reels=forYouReels();
+ if(!reels.length){toast('Nothing to mix yet - study a chapter first.');return}
+ startReader({_id:'fy:'+today(),title:'For you',reels},0,true);
+}
+function startForYouSafe(){
+ const reels=forYouReels();
+ if(reels.length){startReader({_id:'fy:'+today(),title:'For you',reels},0,true);return}
+ if(COURSE&&COURSE.chapters.length)startReader(COURSE.chapters[0],0);
+}
+function renderStories(){
+ const row=$('#storyRow');if(!row||!COURSE)return;
+ const sc=streakNow();
+ let h='';
+ if(sc>0)h+=`<span class="story dim"><span class="pring flame"><span class="pin" style="color:#ff6a00">${ic('flame',22)}</span></span><small>${sc}-day streak</small></span>`;
+ h+=`<button class="story" data-st="fy"><span class="pring grad"><span class="pin">${ic('sparkle',22)}</span></span><small>For you</small></button>`;
+ h+=`<button class="story" data-st="fl"><span class="pring"><span class="pin">${ic('cards',22)}</span></span><small>Flashcards</small></button>`;
+ h+=`<button class="story" data-st="pl"><span class="pring"><span class="pin">${ic('flag',22)}</span></span><small>Placement</small></button>`;
+ h+=COURSE.chapters.map((ch,i)=>{const pct=chapterProg(ch);
+  return `<button class="story" data-ch="${i}"><span class="pring" style="--p:${pct}"><span class="pin">${i+1}</span></span><small>${esc(ch.short)}</small></button>`}).join('');
+ row.innerHTML=h;
+ row.querySelector('[data-st=fy]').onclick=startForYouSafe;
+ row.querySelector('[data-st=fl]').onclick=startFlash;
+ row.querySelector('[data-st=pl]').onclick=startPlacement;
+ row.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>startReader(COURSE.chapters[+b.dataset.ch],+b.dataset.ch));
+}
+function quizBank(){
+ const ret=Object.keys(retryMap()).filter(id=>{const r=reelById(id);return r&&r.type==='mcq'});
+ const due=dueReviews().filter(id=>{const r=reelById(id);return r&&r.type==='mcq'});
+ const first=new Set([...ret,...due]);
+ const all=courseReelsFlat().filter(({r})=>r.type==='mcq').map(({r})=>r);
+ return [...[...first].map(reelById),...all.filter(r=>!first.has(r.id))];
+}
+let fdeck=[],fi=0,fflip=false,fknewN=0;
+function startFlash(){
+ fdeck=quizBank().slice(0,20);fi=0;fflip=false;fknewN=0;
+ if(!fdeck.length){toast('No quizzes in the bank yet.');return}
+ show('flash');renderFlash();
+}
+function renderFlash(){
+ const done=fi>=fdeck.length;
+ $('#fcard').hidden=done;$('#fbtns').hidden=true;$('#fdone').hidden=!done;
+ if(done){$('#fdh').textContent='Deck done';$('#fdp').textContent='You knew '+fknewN+' of '+fdeck.length+' cards.'+(fknewN<fdeck.length?' Missed cards are tagged retrying and will come up in reviews.':'');return}
+ const r=fdeck[fi];
+ $('#fcnt').textContent=(fi+1)+'/'+fdeck.length;
+ $('#fk').textContent='Question';$('#fq').textContent=r.en.question||'';$('#fa').hidden=true;$('#fhint').hidden=false;
+ fflip=false;
+}
+function wireFlash(){
+ $('#fcard').onclick=()=>{if(fflip||fi>=fdeck.length)return;fflip=true;const r=fdeck[fi];
+  $('#fa').textContent='Answer: '+(r.en.options[r.answer]||'')+(r.en.explain?' - '+r.en.explain:'');$('#fa').hidden=false;$('#fhint').hidden=true;$('#fbtns').hidden=false};
+ $('#fknew').onclick=()=>{const r=fdeck[fi];clearRetry(r.id);if(revMap()[r.id])bumpReview(r.id);else scheduleReview(r.id);fknewN++;fi++;renderFlash()};
+ $('#fmiss').onclick=()=>{const r=fdeck[fi];markRetry(r.id);const m=revMap();if(m[r.id]){m[r.id].stage=0;m[r.id].due=Date.now()+RDAYS[0]*864e5;store.set('ss:reviews',m)}else scheduleReview(r.id);fi++;renderFlash()};
+ $('#fbk').onclick=leaveToMain;
+ $('#fdback').onclick=leaveToMain;
+}
+
+/* ---------- search + tags ---------- */
+let sidx=[];
+function buildSearch(){
+ sidx=[];
+ if(COURSE)COURSE.chapters.forEach((ch,ci)=>ch.reels.forEach((r,ri)=>{
+  const title=r.type==='mcq'?(r.en.question||'Quick check'):r.title;
+  const text=r.type==='mcq'?((r.en.options||[]).join(' ')+' '+(r.en.explain||'')):(r.en.script||'');
+  sidx.push({kind:'course',ci,ri,id:r.id,title,tags:[ch.short.toLowerCase()],hay:(title+' '+text+' '+ch.short).toLowerCase()});
+ }));
+ store.get('ss:sets',[]).forEach(s=>{const set=store.get('ss:set:'+s.id,null);if(!set)return;
+  set.reels.forEach((r,ri)=>sidx.push({kind:'set',sid:s.id,ri,title:r.title||('Card '+(ri+1)),tags:[s.name.toLowerCase()],hay:((r.title||'')+' '+((r.en&&r.en.script)||'')+' '+s.name).toLowerCase()}))});
+}
+function allowedIn(ch){
+ const p=store.get('ss:p:'+ch.id,{seen:0,a:{}});
+ for(let i=0;i<ch.reels.length;i++)if(ch.reels[i].type==='mcq'&&p.a[ch.reels[i].id]===undefined)return i;
+ return ch.reels.length;
+}
+function runSearch(q){
+ q=q.trim().toLowerCase();
+ const box=$('#sres');
+ if(!q){box.innerHTML='';return}
+ const hits=sidx.filter(e=>e.hay.includes(q)).slice(0,8);
+ box.innerHTML=hits.length?`<div class="card">`+hits.map(h=>`<button class="shrow" data-h="${esc(h.kind)}|${h.kind==='course'?h.ci+'|'+h.ri:h.sid+'|'+h.ri}"><span class="num">${h.kind==='course'?(h.ci+1):ic('cards')}</span><span style="flex:1;min-width:0"><b>${esc(h.title)}</b><small>${h.kind==='course'?esc(COURSE.chapters[h.ci].short)+' &middot; reel '+(h.ri+1):'My reels'}</small></span></button>`).join('')+`</div>`:`<div class="card"><p>No reels match "${esc(q)}".</p></div>`;
+ box.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{const [kind,a,c]=b.dataset.h.split('|');
+  if(kind==='course'){const ch=COURSE.chapters[+a];startReader(ch,+a,Math.min(+c,allowedIn(ch)))}
+  else openSet(a,+c)});
+}
+function renderTags(){
+ if(!COURSE)return;
+ const tr=$('#tagRow');if(!tr)return;
+ tr.innerHTML=COURSE.chapters.map((ch,i)=>`<button class="tag2" data-t="${esc(ch.short.toLowerCase())}">${esc(ch.short)}</button>`).join('');
+ tr.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{$('#searchIn').value=b.dataset.t;runSearch(b.dataset.t)});
+}
+
+/* ---------- home tab ---------- */
+function renderHomeTab(){
+ const last=store.get('ss:last',null);
+ $('#contCard').innerHTML=last?`<button class="cont" id="contBtn"><span><b>Continue studying</b><small>${esc(last.title)}</small></span><span class="play" aria-hidden="true">${IC_PLAY}</span></button>`:'';
+ if(last)$('#contBtn').onclick=()=>resumeLast(last);
+ const cp=courseProg();
+ $('#courseArea').innerHTML=`<div class="card"><h3>C programming <span style="float:right;font-size:14px;color:var(--mut);font-weight:600">${cp}%</span></h3><p>8 chapters, 55 reels, with narration.</p><div class="pbar"><i style="width:${cp}%"></i></div><div style="margin-top:6px">`+
+  COURSE.chapters.map((ch,i)=>{const pct=chapterProg(ch);
+   return `<button class="row" data-ch="${i}"><span class="num">${i+1}</span><span style="flex:1;min-width:0"><b>${esc(ch.short)}</b><small>${ch.reels.length} reels</small><span class="pbar"><i style="width:${pct}%"></i></span></span><span class="pct">${pct}%</span></button>`}).join('')+`</div>`+
+  (()=>{const dl=store.get('ss:dl',null);return `<button class="btn g" id="dlBtn" style="width:100%;margin-top:12px">${dl?'Saved for offline ('+dl.n+' files) - save again':'Save course for offline'}</button>`})()+`</div>`;
+ const db=$('#dlBtn');if(db)db.onclick=()=>downloadCourse(db);
+ $('#courseArea').querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>startReader(COURSE.chapters[+b.dataset.ch],+b.dataset.ch));
+ renderStories();
+ const act=store.get('ss:act',{});let wr=0,wq=0,wv=0;
+ for(let i=0;i<7;i++){const a=act[dayStr(new Date(Date.now()-i*864e5))];if(a){wr+=a.reels;wq+=a.quizzes;wv+=a.reviews}}
+ const rc2=$('#recapCard');rc2.hidden=(wr+wq+wv)===0;
+ if(!rc2.hidden){const sn=streakNow();rc2.innerHTML=`<h3>This week</h3><p>${wr} reels studied &middot; ${wq} quizzes answered &middot; ${wv} reviews done</p><p class="note">Current streak: ${sn} day${sn===1?'':'s'}</p>`}
+ const due=dueReviews().length,left=Math.max(0,15-reviewsDoneToday()),sc=streakNow();
+ let chips='';
+ if(due>0)chips+=left>0?`<button class="chip2" id="revChip">${Math.min(due,left)} review${Math.min(due,left)===1?'':'s'} due</button>`:`<span class="chip2 dim">Reviews done for today</span>`;
+ if(sc>0)chips+=`<span class="chip2">${ic('flame',15)} ${sc}-day streak</span>`;
+ const pl=store.get('ss:placed',null);
+ if(pl)chips+=`<button class="chip2" id="plChip">Start with Chapter ${pl.chi+1}</button>`;
+ $('#homeChips').innerHTML=chips;
+ const rc=$('#revChip');if(rc)rc.onclick=startReview;
+ const pc2=$('#plChip');if(pc2)pc2.onclick=()=>startReader(COURSE.chapters[pl.chi],pl.chi);
+}
+function resumeLast(last){
+ if(last.kind==='set'){openSet(last.id,last.idx);return}
+ startReader(COURSE.chapters[last.chi],last.chi,last.idx);
+}
+
+/* ---------- library tab ---------- */
+function renderLibrary(){
+ const sets=store.get('ss:sets',[]);
+ $('#libList').innerHTML=sets.length?sets.map(s=>{
+  const set=store.get('ss:set:'+s.id,null);let pct=0;
+  if(set){const p=store.get('ss:p:'+s.id,{seen:0,a:{}});let done=0;set.reels.forEach((r,i)=>{if(r.type==='mcq'){if(p.a[r.id]!==undefined)done++}else if(p.seen>i)done++});pct=Math.round(100*done/set.reels.length)}
+  return `<div class="librow"><button class="shrow" style="flex:1;border:0;padding:0;min-height:44px" data-open="${esc(s.id)}"><span class="num">${ic('cards')}</span><span style="flex:1;min-width:0"><b>${esc(s.name)}</b><small>${s.count} cards &middot; ${pct}% done</small><span class="pbar"><i style="width:${pct}%"></i></span></span></button><button class="del" data-del="${esc(s.id)}">Delete</button></div>`}).join('')
+  :'<p style="padding:14px 0">Nothing here yet. Make reels from a file on Home, or ask for a topic on Chat.</p>';
+ $('#libList').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openSet(b.dataset.open));
+ $('#libList').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+  const id=b.dataset.del;store.del('ss:set:'+id);store.del('ss:p:'+id);
+  store.set('ss:sets',store.get('ss:sets',[]).filter(s=>s.id!==id));
+  const last=store.get('ss:last',null);if(last&&last.kind==='set'&&last.id===id)store.del('ss:last');
+  renderLibrary();renderHomeTab();});
+}
+
+/* ---------- custom sets ---------- */
+function saveSet(name,cards,pub){
+ const sets=store.get('ss:sets',[]);const id='u'+Date.now().toString(36);
+ const reels=cards.map((c,i)=>({id:'u'+i,type:'concept',title:c.title||('Card '+(i+1)),en:{script:c.script||''},vis:c.vis||null,keys:c.keys||null,scene:c.scene||null,source:name}));
+ store.set('ss:set:'+id,{title:name,reels,pub:!!pub});
+ sets.unshift({id,name,count:reels.length,ts:Date.now()});store.set('ss:sets',sets.slice(0,30));
+ return id;
+}
+function openSet(id,idx){const set=store.get('ss:set:'+id,null);if(!set){renderLibrary();return}set._id=id;startReader(set,id,true,idx)}
+window.__ssOpenSet=openSet;
+
+/* ---------- file parsing (on-device) ---------- */
+const loaded={};
+function loadLib(name,src,isMod){
+ if(loaded[name])return loaded[name];
+ loaded[name]=isMod?import(src).then(m=>m):new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+name));document.head.appendChild(s)});
+ return loaded[name];
+}
+function chunkParas(paras,minLen){
+ const out=[];let cur='';
+ for(const p of paras){const t=p.trim();if(!t)continue;
+  if(cur.length+t.length>900&&cur.length>=minLen){out.push(cur);cur=t}else cur=cur?cur+'\n\n'+t:t}
+ if(cur)out.push(cur);
+ return out;
+}
+function parasToCards(paras,fallback){
+ const chunks=chunkParas(paras,350).slice(0,40);
+ return chunks.map((c,i)=>{const first=c.split('\n')[0].replace(/^#+\s*/,'').trim();
+  const title=first.length<=70&&first.split(' ').length<=10?first:c.slice(0,60).trim()+'…';
+  return {title:title||fallback+' '+(i+1),script:c}});
+}
+async function parsePdf(file){
+ const pdfjs=await loadLib('pdfjs','./libs/pdf.min.mjs',true);
+ pdfjs.GlobalWorkerOptions.workerSrc='./libs/pdf.worker.min.mjs';
+ const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+ const pages=[];
+ for(let p=1;p<=pdf.numPages;p++){const pg=await pdf.getPage(p);const tc=await pg.getTextContent();
+  const t=tc.items.map(it=>it.str).join(' ').replace(/\s+/g,' ').trim();if(t)pages.push(t)}
+ if(!pages.length)throw new Error('No text found in this PDF. Scanned files and images are not supported (no OCR).');
+ const chunks=chunkParas(pages,500).slice(0,40);
+ return chunks.map((c,i)=>({title:'Page part '+(i+1)+': '+c.slice(0,50).trim()+(c.length>50?'…':''),script:c}));
+}
+function xmlText(s){return s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;|&#39;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(+n)).replace(/&amp;/g,'&')}
+async function parsePptx(file){
+ await loadLib('jszip','./libs/jszip.min.js');
+ const zip=await JSZip.loadAsync(await file.arrayBuffer());
+ const names=Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>+a.match(/(\d+)/)[1]-+b.match(/(\d+)/)[1]);
+ if(!names.length)throw new Error('No slides found in this file.');
+ const cards=[];
+ for(const n of names.slice(0,40)){const xml=await zip.files[n].async('string');
+  const texts=[...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(m=>xmlText(m[1])).map(s=>s.trim()).filter(Boolean);
+  if(!texts.length)continue;
+  const body=texts.slice(1).join('. ');
+  cards.push({title:texts[0].slice(0,70),script:body||texts[0]})}
+ if(!cards.length)throw new Error('No slide text found in this file.');
+ return cards;
+}
+async function parseDocx(file){
+ await loadLib('mammoth','./libs/mammoth.browser.min.js');
+ const r=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});
+ const paras=r.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+ if(!paras.length)throw new Error('No text found in this file.');
+ return parasToCards(paras,'Part');
+}
+async function parseTxt(file){
+ const t=await file.text();
+ const paras=t.split(/\n\s*\n+/).map(s=>s.trim()).filter(Boolean);
+ if(!paras.length)throw new Error('This file looks empty.');
+ return parasToCards(paras,'Part');
+}
+function setStep(n){const w=$('#upSteps');w.hidden=false;w.querySelectorAll('span').forEach(s=>{const k=+s.dataset.s;s.className=k<n?'ok':k===n?'on':''})}
+function chunkForAI(raw){
+ const texts=raw.map(c=>(c.title?c.title+'\n':'')+c.script).filter(t=>t.trim());
+ const chunks=[];let cur='';
+ for(const t of texts){if(cur.length+t.length>7000&&cur){chunks.push(cur);cur=t}else cur=cur?cur+'\n\n'+t:t}
+ if(cur)chunks.push(cur);
+ return chunks.slice(0,6);
+}
+function ssDialog(msg,btns){return new Promise(res=>{const o=document.createElement('div');o.className='ssdlg';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');
+ o.innerHTML='<div class="ssdbox"><p></p><div class="ssdb"></div></div>';o.querySelector('p').textContent=msg;
+ btns.forEach(b=>{const e=document.createElement('button');e.className='btn'+(b.alt?' g':'');e.textContent=b.t;e.onclick=()=>{o.remove();res(b.v)};o.querySelector('.ssdb').appendChild(e)});
+ document.body.appendChild(o)})}
+async function handleFile(file){
+ setMsg('#parseMsg','');setStep(1);
+ try{
+  const ext=(file.name.split('.').pop()||'').toLowerCase();
+  let raw;
+  if(ext==='pdf')raw=await parsePdf(file);
+  else if(ext==='pptx')raw=await parsePptx(file);
+  else if(ext==='docx')raw=await parseDocx(file);
+  else if(ext==='txt'||ext==='md')raw=await parseTxt(file);
+  else throw new Error('That file type is not supported. Use PDF, PPTX, DOCX, TXT or MD.');
+  setStep(2);
+  const name=file.name.replace(/\.[^.]+$/,'');
+  const chunks=chunkForAI(raw);
+  $('#upSteps').hidden=true;
+  setMsg('#parseMsg','<span class="spin"></span>Writing your reels\u2026 <span id="aiProg"></span><br><small>The file\'s text goes to Google (free tier) to write the reels. The file itself never leaves this device.</small>');
+  const cards=[];let quiz=[];
+  for(let i=0;i<chunks.length;i++){
+   const pr=$('#aiProg');if(pr)pr.textContent=chunks.length>1?'(part '+(i+1)+' of '+chunks.length+')':'';
+   const res=await fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:chunks[i],name,u:aiUid()})});
+   const d=await res.json().catch(()=>({}));
+   if(!res.ok||!d.cards){if(d.error==='cap'&&cards.length)break;throw new Error(d.error||'ai')}
+   cards.push(...d.cards);quiz=quiz.concat(d.quiz||[]);
+   if(cards.length>=40)break;
+  }
+  setMsg('#parseMsg','');
+  refreshQuota();
+  showMaker(cards.slice(0,40),name,quiz.slice(0,5));
+ }catch(e){$('#upSteps').hidden=true;
+  if(e&&e.message==='cap')setMsg('#parseMsg','Today\'s free AI limit is reached. It resets tomorrow; the built-in course and your saved reels keep working.');
+  else if(e&&e.message==='ai')setMsg('#parseMsg','The reel writer could not read this right now. Check your connection and try again.');
+  else setMsg('#parseMsg',esc(e.message||'Could not read this file.'))}
+}
+
+/* ---------- ask for reels (AI) ---------- */
+async function refreshQuota(){
+ try{
+  const r=await fetch('api/quota?u='+encodeURIComponent(aiUid()));const d=await r.json();
+  $('#quotaLine').textContent=d.key?`${d.remaining} AI replies left today`:'AI chat is offline until the free AI key is added.';
+ }catch(e){$('#quotaLine').textContent=''}
+}
+
+/* ---------- chat (AI study agent, multi-conversation) ---------- */
+let CHATS=store.get('ss:chats',null),CHATCUR=store.get('ss:chatCur',''),chatBusy=false,CHATH=[];
+function chatTitle(msgs){const m=msgs.find(x=>x.role==='user');return m?String(m.text).slice(0,46):'New chat'}
+function saveChats(){store.set('ss:chats',CHATS.slice(-40));store.set('ss:chatCur',CHATCUR)}
+function setCur(id){
+ CHATCUR=id;const c=CHATS.find(x=>x.id===id);
+ CHATH=c?c.msgs:[];
+ store.set('ss:chatCur',id);
+}
+if(!CHATS){
+ CHATS=[];CHATCUR='';
+ const old=store.get('ss:chat',[]);
+ if(old&&old.length){const id='c'+Date.now().toString(36);CHATS.push({id,title:chatTitle(old),ts:Date.now(),msgs:old});CHATCUR=id}
+ store.del('ss:chat');saveChats();
+}
+if(CHATCUR&&CHATS.find(x=>x.id===CHATCUR))setCur(CHATCUR);
+else if(CHATS.length)setCur(CHATS[CHATS.length-1].id);
+function ensureChat(){
+ let c=CHATS.find(x=>x.id===CHATCUR);
+ if(!c){c={id:'c'+Date.now().toString(36),title:'New chat',ts:Date.now(),msgs:[]};CHATS.push(c);CHATCUR=c.id}
+ CHATH=c.msgs;return c;
+}
+function scrollChat(){const l=$('#chatLog');if(l)l.scrollTop=l.scrollHeight}
+function fmtWhen(ts){const d=new Date(ts),n=new Date();
+ const sameDay=d.toDateString()===n.toDateString();
+ if(sameDay)return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+ return d.toLocaleDateString([],{day:'numeric',month:'short'})}
+function renderChatHist(){
+ const box=$('#chatHistList');if(!box)return;
+ if(!CHATS.length){box.innerHTML='<p class="note" style="padding:10px 2px">No chats yet. Ask something to start one.</p>';return}
+ box.innerHTML=[...CHATS].reverse().map(c=>{
+  const last=c.msgs[c.msgs.length-1];
+  return `<div class="chist"><button class="chrow" data-open="${c.id}"><b>${esc(c.title)}</b><small>${last?esc(String(last.text).slice(0,60)):''}</small></button><span class="chmeta">${fmtWhen(c.ts)}</span><button class="chdel" data-del="${c.id}" aria-label="Delete chat">&times;</button></div>`}).join('');
+ box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{setCur(b.dataset.open);showChatConv();renderChat()});
+ box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+  const id=b.dataset.del;
+  CHATS=CHATS.filter(x=>x.id!==id);
+  if(CHATCUR===id){CHATCUR=CHATS.length?CHATS[CHATS.length-1].id:'';const c=CHATS.find(x=>x.id===CHATCUR);CHATH=c?c.msgs:[]}
+  saveChats();renderChatHist();renderChat();
+ });
+}
+function showChatHist(){ $('#chatHistView').hidden=false;$('#chatConv').hidden=true;renderChatHist()}
+function showChatConv(){ $('#chatHistView').hidden=true;$('#chatConv').hidden=false}
+function newChat(){ const c=ensureChat(); if(c.msgs.length){CHATCUR='';ensureChat()} saveChats();showChatConv();renderChat();$('#askIn').focus()}
+function mkReelsBtn(q){
+ const a=document.createElement('button');a.className='mkreels';
+ a.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg> Make reels from this';
+ a.onclick=()=>reelsFromChat(q,a);
+ return a;
+}
+function bubble(role,text,q){
+ const d=document.createElement('div');d.className='msg2 '+role;
+ const b=document.createElement('div');b.className='bub';b.textContent=text;d.appendChild(b);
+ if(role==='model'&&q)d.appendChild(mkReelsBtn(q));
+ $('#chatLog').appendChild(d);
+ return d;
+}
+function paintChips(){
+ const c=$('#chatChips');if(!c)return;
+ const last=CHATH[CHATH.length-1];
+ const list=(last&&last.role==='model')
+  ?['Explain it simpler','Give me an example','Why does this matter?']
+  :CHATH.length?[]:['What is recursion in C?','Explain photosynthesis simply','How do I focus better for exams?'];
+ c.innerHTML='';
+ list.forEach(t=>{const b=document.createElement('button');b.className='chip2';b.textContent=t;b.onclick=()=>{askChat(t)};c.appendChild(b)});
+}
+function renderChat(){
+ const l=$('#chatLog');if(!l)return;
+ l.innerHTML='';
+ if(!CHATH.length){
+  const pf=store.get('ss:profile',{});
+  const hi=pf.name?`, ${pf.name.split(' ')[0]}`:'';
+  const d=document.createElement('div');d.className='msg2 model hello';
+  const b=document.createElement('div');b.className='bub';
+  b.textContent=`Hi${hi}! Ask me anything about what you are studying. I will explain it like a friend would, and I can turn any answer into short narrated reels.`;
+  d.appendChild(b);l.appendChild(d);
+ }
+ CHATH.forEach(m=>bubble(m.role,m.text,m.q));
+ paintChips();
+ setTimeout(scrollChat,50);
+}
+async function typeOut(text,q){
+ const d=document.createElement('div');d.className='msg2 model';
+ const b=document.createElement('div');b.className='bub';d.appendChild(b);
+ $('#chatLog').appendChild(d);
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(reduced){b.textContent=text;scrollChat()}
+ else{
+  let i=0;const step=Math.max(3,Math.round(text.length/80));
+  await new Promise(res=>{const tick=()=>{i=Math.min(text.length,i+step);b.textContent=text.slice(0,i);scrollChat();if(i<text.length)setTimeout(tick,16);else res()};tick()});
+ }
+ if(q)d.appendChild(mkReelsBtn(q));
+ scrollChat();
+}
+async function askChat(preset){
+ const text=(typeof preset==='string'?preset:$('#askIn').value).trim();
+ if(!text||chatBusy)return;
+ chatBusy=true;$('#askGo').disabled=true;
+ $('#askIn').value='';
+ $('#chatLog').querySelectorAll('.msg2.hello').forEach(x=>x.remove());
+ const conv=ensureChat();
+ bubble('user',text);CHATH.push({role:'user',text});
+ if(conv.title==='New chat')conv.title=chatTitle(CHATH);
+ conv.ts=Date.now();saveChats();
+ paintChips();scrollChat();
+ const ty=document.createElement('div');ty.className='msg2 model typing';
+ ty.innerHTML='<div class="bub"><i></i><i></i><i></i></div>';
+ $('#chatLog').appendChild(ty);scrollChat();
+ try{
+  const pf=store.get('ss:profile',{});
+  const res=await fetch('api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:CHATH.slice(-20).map(m=>({role:m.role,text:m.text})),profile:pf,u:aiUid()})});
+  const d=await res.json().catch(()=>({}));
+  if(!res.ok||!d.reply)throw new Error(d.error||'ai');
+  ty.remove();
+  CHATH.push({role:'model',text:d.reply,q:text});saveChats();
+  await typeOut(d.reply,text);
+ }catch(e){
+  ty.remove();
+  if(e&&e.message==='cap')bubble('model',"You have used today's free AI replies. The limit resets tomorrow; your courses, reels and uploads all keep working without it.");
+  else bubble('model',"Hmm, I could not think just then. Check your connection and ask me again.");
+  scrollChat();
+ }
+ refreshQuota();paintChips();
+ chatBusy=false;$('#askGo').disabled=false;
+}
+function reelsFromChat(q,btn){
+ btn.disabled=true;btn.textContent='Making reels\u2026';
+ const topic=String(q).slice(0,200);
+ fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({topic,u:aiUid()})})
+  .then(r=>r.json().then(d=>({ok:r.ok,d})))
+  .then(({ok,d})=>{
+   if(!ok||!d.cards)throw new Error('ai');
+   refreshQuota();
+   const cards=d.cards.map(c=>({title:String(c.title||'').slice(0,80),script:String(c.script||''),vis:c.vis||null,keys:c.keys||null,scene:c.scene||null}));
+   const quiz=(d.quiz||[]).map(x=>({question:String(x.question||''),options:(x.options||[]).map(String).slice(0,4),answer:x.answer|0,explain:String(x.explain||'')}));
+   btn.disabled=false;btn.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg> Make reels from this';
+   showMaker(cards,topic,quiz,true);
+  })
+  .catch(()=>{
+   btn.disabled=false;btn.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg> Make reels from this';
+   bubble('model','The reel writer is busy right now. Try again in a moment.');scrollChat();
+  });
+}
+$('#chatHistBtn').onclick=()=>{const hv=$('#chatHistView');if(hv.hidden)showChatHist();else showChatConv()};
+$('#chatNewBtn').onclick=()=>newChat();
+function setMsg(sel,html){const e=$(sel);if(e)e.innerHTML=html?`<div class="msg">${html}</div>`:''}
+
+/* ---------- maker (preview / edit) ---------- */
+function showMaker(cards,name,quiz,pub){
+ show('maker');
+ $('#makerName').textContent='Reels from: '+name;
+ const list=$('#mkList');list.innerHTML='';
+ const addCard=(c)=>{
+  const d=document.createElement('div');d.className='cardedit';d._vis=c.vis||null;
+  d.innerHTML=`<div class="top"><span>Card ${list.children.length+1}</span><button class="x" aria-label="Remove card">Remove</button></div><input placeholder="Title" maxlength="80" aria-label="Card title"><textarea rows="4" placeholder="What this card says (spoken aloud)" aria-label="Card text"></textarea>`;
+  d.querySelector('input').value=c.title||'';d.querySelector('textarea').value=c.script||'';
+  d.querySelector('.x').onclick=()=>{d.remove();[...list.children].forEach((el,i)=>el.querySelector('.top span').textContent='Card '+(i+1))};
+  list.appendChild(d);
+ };
+ cards.forEach(addCard);
+ $('#mkAdd').onclick=()=>addCard({});
+ $('#mkStart').onclick=async()=>{
+  const out=[...list.children].map(d=>({title:d.querySelector('input').value.trim(),script:d.querySelector('textarea').value.trim(),vis:d._vis})).filter(c=>c.title||c.script);
+  if(!out.length)return;
+  const btn=$('#mkStart');if(btn.disabled)return;
+  if(voice){btn.disabled=true;const todo=out.filter(c=>c.script);
+   let go=true;
+   while(go){let done=0,fail=0;const up=()=>{btn.textContent='Making your reels '+done+'/'+todo.length};up();
+    let q=0;const worker=async()=>{while(q<todo.length&&!ttsCapHit){const c=todo[q++];const u=await ttsGet(c.script);if(!u)fail++;done++;up()}};
+    await Promise.all([worker(),worker(),worker()]);
+    if(!ttsCapHit&&!fail)break;
+    const msg=ttsCapHit?(ttsAiLimit?'The free daily voice allowance on Cloudflare is used up, so some reels have no voice. It resets every day.':'The daily voice limit was reached, so some reels have no voice yet.'):'Voice failed for '+fail+' of '+todo.length+' reels.';
+    const ch=await ssDialog(msg,ttsCapHit?[{t:'Start text-only reels',v:'go'},{t:'Not now',v:'x',alt:1}]:[{t:'Retry',v:'retry'},{t:'Start text-only reels',v:'go',alt:1},{t:'Not now',v:'x',alt:1}]);
+    if(ch==='retry'){ttsCapHit=false;continue}
+    if(ch==='x'){btn.disabled=false;btn.textContent='Start studying';return}
+    go=false}
+   btn.disabled=false;btn.textContent='Start studying'}
+  const id=saveSet(name,out,pub);
+  if(quiz&&quiz.length){const set=store.get('ss:set:'+id);
+   const qs=quiz.filter(q=>q.question&&q.options.length>=2).map((q,i)=>({id:'uq'+i,type:'mcq',source:name,answer:Math.min(q.answer,q.options.length-1),en:q}));
+   if(qs.length){const mixed=[];let qi=0;
+    set.reels.forEach((r,i)=>{mixed.push(r);if(qi<qs.length&&(i+1)%3===0)mixed.push(qs[qi++])});
+    while(qi<qs.length)mixed.push(qs[qi++]);
+    set.reels=mixed}
+   store.set('ss:set:'+id,set)}
+  openSet(id);
+ };
+ $('#mkBack').onclick=leaveToMain;
+}
+
+/* ---------- reader ---------- */
+const feed=()=>$('#feed');
+let R=[],CH=null,CHI=0,CUST=null,st={},voice=store.get('ss:snd',1)!==0,cur=0,wt=null,dt=null,wtState=null,au=new Audio(),REVIEW=false;
+const pkey=()=>'ss:p:'+(CUST?CUST._id:CH.id);
+const load=()=>{st=store.get(pkey(),{seen:0,a:{}})};
+const save=()=>store.set(pkey(),st);
+const pal=[['#2b1055','#7597de','#ff6ec7','#35d0ff'],['#134e5e','#71b280','#f7ff7a','#00c9ff'],['#42275a','#734b6d','#ff9a8b','#a18cd1'],['#0f2027','#2c5364','#43e97b','#38f9d7'],['#41295a','#2f0743','#f093fb','#f5576c'],['#1d2b64','#f8cdda','#ffd1ff','#6a82fb'],['#3a1c71','#d76d77','#ffaf7b','#5b86e5'],['#141e30','#243b55','#f7971e','#ffd200']];
+
+function visHTML(v){
+ if(!v||!v.type)return '';
+ if(v.type==='process')return '<div class="vis">'+(v.items||[]).slice(0,5).map((s,i)=>`<div class="vstep" style="animation-delay:${.2+i*.55}s"><span class="vn">${i+1}</span><span>${esc(s)}</span></div>`).join('')+'</div>';
+ if(v.type==='comparison')return `<div class="vis vcmp"><div class="vc"><b>${esc(v.a||'A')}</b>${(v.left||[]).slice(0,4).map((s,i)=>`<span style="animation-delay:${.3+i*.45}s">${esc(s)}</span>`).join('')}</div><div class="vc"><b>${esc(v.b||'B')}</b>${(v.right||[]).slice(0,4).map((s,i)=>`<span style="animation-delay:${.45+i*.45}s">${esc(s)}</span>`).join('')}</div></div>`;
+ if(v.type==='list')return '<div class="vis">'+(v.items||[]).slice(0,6).map((s,i)=>`<div class="vli" style="animation-delay:${.15+i*.4}s"><i></i><span>${esc(s)}</span></div>`).join('')+'</div>';
+ if(v.type==='formula')return `<div class="vis vform"><div class="vf">${esc(v.formula||'')}</div>${v.note?`<div class="vfn">${esc(v.note)}</div>`:''}</div>`;
+ if(v.type==='code')return '<div class="vis vcode">'+(v.code||[]).slice(0,7).map((l,i)=>`<div class="vl" style="animation-delay:${.15+i*.4}s">${esc(l)||' '}</div>`).join('')+'</div>';
+ if(v.type==='circuit')return `<div class="vis vcir" data-cir="${encodeURIComponent(JSON.stringify(v))}"></div>${v.note?`<div class="vnote">${esc(v.note)}</div>`:''}`;
+ if(v.type==='image')return `<div class="vis vimg" data-q="${esc(v.q)}"><div class="vimgph"></div>${v.caption?`<div class="vimgcap">${esc(v.caption)}</div>`:''}<div class="vimgcr"></div></div>`;
+ if(v.type==='video')return `<div class="vis vvid" data-vid="${encodeURIComponent(JSON.stringify(v))}"><div class="vimgph"></div>${v.caption?`<div class="vimgcap">${esc(v.caption)}</div>`:''}<div class="vimgcr"></div></div>`;
+ if(v.type==='chart')return `<div class="vis vchart" data-chart="${encodeURIComponent(JSON.stringify(v))}"></div>`;
+ if(v.type==='timeline')return `<div class="vis vtl">`+(v.events||[]).map((e,i)=>`<div class="vev" style="animation-delay:${.2+i*.5}s"><i></i><b>${esc(e.when)}</b><span>${esc(e.what)}</span></div>`).join('')+'</div>';
+ if(v.type==='equation')return `<div class="vis veq">`+(v.steps||[]).map((s,i,a)=>`<div class="eqs${i===a.length-1?' fin':''}" style="animation-delay:${.15+i*.55}s">${esc(s)}</div>`).join('')+(v.note?`<div class="vfn">${esc(v.note)}</div>`:'')+'</div>';
+ return `<div class="vis vkey"><span>${esc(v.keyword||'')}</span></div>`;
+}
+
+/* ---------- rich visuals: circuits, charts, real images ---------- */
+const IMG_CACHE={};
+function cirSym(kind){
+ switch(kind){
+  case 'resistor':return '<polyline points="-20,0 -12,0 -9,-8 -3,8 3,-8 9,8 12,0 20,0"/>';
+  case 'capacitor':return '<line x1="-20" y1="0" x2="-3" y2="0"/><line x1="-3" y1="-9" x2="-3" y2="9"/><line x1="3" y1="-9" x2="3" y2="9"/><line x1="3" y1="0" x2="20" y2="0"/>';
+  case 'inductor':return '<line x1="-20" y1="0" x2="-14" y2="0"/><path d="M-14,0 a4.5,4.5 0 0 1 9,0 a4.5,4.5 0 0 1 9,0 a4.5,4.5 0 0 1 9,0"/><line x1="13" y1="0" x2="20" y2="0"/>';
+  case 'bulb':return '<line x1="-20" y1="0" x2="-9" y2="0"/><circle cx="0" cy="0" r="9"/><line x1="-6.4" y1="-6.4" x2="6.4" y2="6.4"/><line x1="-6.4" y1="6.4" x2="6.4" y2="-6.4"/><line x1="9" y1="0" x2="20" y2="0"/>';
+  case 'led':return '<line x1="-20" y1="0" x2="-7" y2="0"/><polygon points="-7,-7 -7,7 5,0"/><line x1="5" y1="-7" x2="5" y2="7"/><line x1="5" y1="0" x2="20" y2="0"/><line x1="1" y1="-9" x2="7" y2="-15" class="ray"/><line x1="6" y1="-7" x2="12" y2="-13" class="ray"/>';
+  case 'diode':return '<line x1="-20" y1="0" x2="-7" y2="0"/><polygon points="-7,-7 -7,7 5,0"/><line x1="5" y1="-7" x2="5" y2="7"/><line x1="5" y1="0" x2="20" y2="0"/>';
+  case 'switch':return '<line x1="-20" y1="0" x2="-7" y2="0"/><circle cx="-7" cy="0" r="1.8" class="fill"/><circle cx="7" cy="0" r="1.8" class="fill"/><line x1="-7" y1="0" x2="6" y2="-11"/><line x1="7" y1="0" x2="20" y2="0"/>';
+  case 'ammeter':return '<line x1="-20" y1="0" x2="-10" y2="0"/><circle cx="0" cy="0" r="10"/><text y="3.5" text-anchor="middle" class="sym-t">A</text><line x1="10" y1="0" x2="20" y2="0"/>';
+  case 'voltmeter':return '<line x1="-20" y1="0" x2="-10" y2="0"/><circle cx="0" cy="0" r="10"/><text y="3.5" text-anchor="middle" class="sym-t">V</text><line x1="10" y1="0" x2="20" y2="0"/>';
+  case 'motor':return '<line x1="-20" y1="0" x2="-10" y2="0"/><circle cx="0" cy="0" r="10"/><text y="3.5" text-anchor="middle" class="sym-t">M</text><line x1="10" y1="0" x2="20" y2="0"/>';
+  case 'fuse':return '<line x1="-20" y1="0" x2="20" y2="0"/><rect x="-9" y="-5" width="18" height="10" rx="2"/>';
+  case 'box':return '<rect x="-12" y="-8" width="24" height="16" rx="3"/>';
+  default:return '';
+ }
+}
+const BAT='<line x1="0" y1="-20" x2="0" y2="-7"/><line x1="-11" y1="-7" x2="11" y2="-7"/><line x1="-4" y1="0" x2="4" y2="0" stroke-width="4"/><line x1="0" y1="0" x2="0" y2="20"/><text x="16" y="-9" class="sym-t">+</text><text x="16" y="5" class="sym-t">&minus;</text>';
+function buildCircuit(el,v){
+ const comps=(v.components||[]).filter(c=>c.kind!=='battery');
+ const W=300,H=196,L=56,Rt=256,T=34,B=158;
+ const loop=`M${L},${(T+B)/2} L${L},${T} L${Rt},${T} L${Rt},${B} L${L},${B} L${L},${(T+B)/2}`;
+ let svg=`<svg viewBox="0 0 ${W} ${H}" role="img">`;
+ let dl=0;
+ const place=(c,x,y,rot)=>{dl+=1;svg+=`<g class="cp" style="animation-delay:${.25+dl*.35}s" transform="translate(${x},${y})${rot?` rotate(${rot})`:''}">${cirSym(c.kind)}</g>${rot?`<text class="clab" style="animation-delay:${.45+dl*.35}s" x="${x-16}" y="${y+3.5}" text-anchor="end">${esc(c.label)}</text>`:`<text class="clab" style="animation-delay:${.45+dl*.35}s" x="${x}" y="${y+24}" text-anchor="middle">${esc(c.label)}</text>`}`};
+ // battery on the left edge, vertical
+ const batc=(v.components||[]).find(c=>c.kind==='battery');
+ svg+=`<g class="cp" style="animation-delay:.1s" transform="translate(${L},${(T+B)/2}) rotate(90)">${BAT}</g><text class="clab" style="animation-delay:.3s" x="${L+16}" y="${(T+B)/2+3.5}" text-anchor="start">${esc(batc&&batc.label||'Cell')}</text>`;
+ if(v.layout==='parallel'&&comps.length>=2){
+  const M=150;
+  const b1=comps.filter((c,i)=>i%2===0),b2=comps.filter((c,i)=>i%2===1);
+  svg+=`<line class="wire" style="animation-delay:.05s" x1="${L}" y1="${(T+B)/2}" x2="${L}" y2="${T}"/><line class="wire" x1="${L}" y1="${T}" x2="${Rt}" y2="${T}"/><line class="wire" x1="${Rt}" y1="${T}" x2="${Rt}" y2="${B}"/><line class="wire" x1="${Rt}" y1="${B}" x2="${L}" y2="${B}"/><line class="wire" x1="${L}" y1="${B}" x2="${L}" y2="${(T+B)/2}"/>`;
+  svg+=`<line class="wire" style="animation-delay:.15s" x1="${M}" y1="${T}" x2="${M}" y2="${B}"/>`;
+  b1.forEach((c,i)=>place(c,Rt,58+i*((B-T-48)/Math.max(1,b1.length-1||1)),90));
+  b2.forEach((c,i)=>place(c,M,58+i*((B-T-48)/Math.max(1,b2.length-1||1)),90));
+  const p1=`M${L},${(T+B)/2} L${L},${T} L${Rt},${T} L${Rt},${B} L${L},${B} L${L},${(T+B)/2}`;
+  const p2=`M${L},${(T+B)/2} L${L},${T} L${M},${T} L${M},${B} L${L},${B} L${L},${(T+B)/2}`;
+  [p1,p2].forEach((p,bi)=>{for(let d=0;d<2;d++)svg+=`<circle class="cur" r="3.4"><animateMotion dur="${5+bi}s" begin="${-d*(2.5+bi/2)}s" repeatCount="indefinite" path="${p}"/></circle>`});
+ }else{
+  const slots=[[L+58,T],[L+104,T],[L+150,T],[Rt,(T+B)/2-16],[Rt,(T+B)/2+22],[L+104,B],[L+58,B],[L+150,B]];
+  const rot=i=>i===3||i===4?90:0;
+  const order=[0,1,2,3,5,6,7,4];
+  comps.slice(0,8).forEach((c,i)=>{const s=slots[order[i]];place(c,s[0],s[1],rot(order[i]))});
+  svg+=`<path class="wire loopwire" d="${loop}"/>`;
+  for(let d=0;d<3;d++)svg+=`<circle class="cur" r="3.4"><animateMotion dur="5s" begin="${-d*1.66}s" repeatCount="indefinite" path="${loop}"/></circle>`;
+ }
+ svg+='</svg>';
+ el.innerHTML=svg;
+}
+function buildChart(el,v){
+ const W=300,H=176,padL=34,padB=26,padT=26,cw=W-padL-14,ch=H-padT-padB;
+ const max=Math.max(...v.values,1);
+ let svg=`<svg viewBox="0 0 ${W} ${H}" role="img"><text class="cti" x="${W/2}" y="14" text-anchor="middle">${esc(v.title||'')}</text>`;
+ svg+=`<line class="ax" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT+ch}"/><line class="ax" x1="${padL}" y1="${padT+ch}" x2="${W-10}" y2="${padT+ch}"/>`;
+ if(v.style==='line'){
+  const pts=v.values.map((val,i)=>[padL+18+i*(cw-30)/Math.max(1,v.values.length-1),padT+ch-(val/max)*(ch-12)]);
+  const d='M'+pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' L');
+  svg+=`<path class="cline" d="${d}"/>`;
+  pts.forEach((p,i)=>{svg+=`<circle class="cdot" style="animation-delay:${.5+i*.3}s" cx="${p[0]}" cy="${p[1]}" r="3.4"/><text class="cv" style="animation-delay:${.5+i*.3}s" x="${p[0]}" y="${p[1]-8}" text-anchor="middle">${v.values[i]}</text><text class="cx" x="${p[0]}" y="${padT+ch+16}" text-anchor="middle">${esc(v.labels[i])}</text>`});
+  if(v.unit)svg+=`<text class="cx" x="${W-10}" y="14" text-anchor="end">${esc(v.unit)}</text>`;
+ }else{
+  const n=v.values.length,bw=Math.min(38,(cw-20)/n*.62);
+  v.values.forEach((val,i)=>{const x=padL+14+i*(cw-20)/n+((cw-20)/n-bw)/2,h=(val/max)*(ch-14),y=padT+ch-h;
+   svg+=`<rect class="bar" style="animation-delay:${.2+i*.28}s" x="${x}" y="${y}" width="${bw}" height="${h}" rx="4"/><text class="cv" style="animation-delay:${.35+i*.28}s" x="${x+bw/2}" y="${y-6}" text-anchor="middle">${val}</text><text class="cx" x="${x+bw/2}" y="${padT+ch+16}" text-anchor="middle">${esc(v.labels[i])}</text>`});
+  if(v.unit)svg+=`<text class="cx" x="${W-10}" y="14" text-anchor="end">${esc(v.unit)}</text>`;
+ }
+ el.innerHTML=svg+'</svg>';
+}
+async function fetchImage(q){
+ if(q in IMG_CACHE)return IMG_CACHE[q];
+ try{
+  const r=await fetch('/api/stock?q='+encodeURIComponent(q));const j=await r.json();
+  if(j&&j.src){IMG_CACHE[q]={src:j.src,lic:j.lic||'',art:j.art||'',from:j.from||''};return IMG_CACHE[q]}
+ }catch(e){}
+ try{
+  const u='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch='+encodeURIComponent(q)+'&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime&iiurlwidth=800';
+  const r=await fetch(u),j=await r.json();
+  const pages=Object.values((j.query&&j.query.pages)||{});
+  for(const p of pages){const ii=p.imageinfo&&p.imageinfo[0];if(!ii)continue;
+   if(!/^image\/(jpeg|png|webp)/.test(ii.mime||''))continue;
+   const em=ii.extmetadata||{};
+   const lic=(em.LicenseShortName&&em.LicenseShortName.value)||'';
+   let art=(em.Artist&&em.Artist.value)||'';art=art.replace(/<[^>]*>/g,'').trim().slice(0,60);if(/unknown|not provided/i.test(art))art='';
+   IMG_CACHE[q]={src:ii.thumburl||ii.url,lic,art};return IMG_CACHE[q];
+  }
+ }catch(e){}
+ IMG_CACHE[q]=null;return null;
+}
+async function fetchVideo(q){
+ const k='v:'+q;if(k in IMG_CACHE)return IMG_CACHE[k];
+ try{
+  const u='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch='+encodeURIComponent(q+' filetype:video')+'&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime%7Csize%7Cderivatives&iiurlwidth=640';
+  const r=await fetch(u),j=await r.json();
+  const pages=Object.values((j.query&&j.query.pages)||{});
+  for(const p of pages){const ii=p.imageinfo&&p.imageinfo[0];if(!ii)continue;
+   if(!/^video\/(webm|mp4|ogg)$/.test(ii.mime||''))continue;
+   const cands=[];
+   const ders=(ii.derivatives||[]).filter(d=>d.src&&/video\/(webm|mp4)/.test(d.format||'')).sort((a,b)=>(a.width||9999)-(b.width||9999));
+   for(const d of ders){if(d.width&&d.width<=640){cands.push(d.src);break}}
+   const fn=(p.title||'').replace(/^File:/,'').replace(/ /g,'_');
+   const hm=/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/([0-9a-f])\/([0-9a-f]{2})\//.exec((ii.url||'').split('?')[0]);
+   if(/\.(webm|ogv|ogg|mp4)$/i.test(fn)&&hm){
+    const enc=encodeURIComponent(fn);
+    for(const suf of['480p.vp9.webm','360p.webm','240p.vp9.webm'])
+     cands.push(`https://upload.wikimedia.org/wikipedia/commons/transcoded/${hm[1]}/${hm[2]}/${enc}/${enc}.${suf}`)}
+   const orig=(ii.url||'').split('?')[0];
+   if(/\.(mp4|webm)$/i.test(orig)&&(ii.size||0)<=26214400)cands.push(orig);
+   if(!cands.length)continue;
+   const em=ii.extmetadata||{};const lic=(em.LicenseShortName&&em.LicenseShortName.value)||'';
+   let art=(em.Artist&&em.Artist.value)||'';art=art.replace(/<[^>]*>/g,'').trim().slice(0,60);if(/unknown|not provided/i.test(art))art='';
+   IMG_CACHE[k]={cands,poster:(ii.thumburl||'').split('?')[0],lic,art,from:'Wikimedia Commons'};return IMG_CACHE[k]}
+ }catch(e){}
+ IMG_CACHE[k]=null;return null;
+}
+const PLAY_SVG='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+const SPK_ON='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.6a4.4 4.4 0 0 1 0 6.8M18.8 6a8 8 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const SPK_OFF='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const IC_PAUSE='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+function vidOverlay(){return ''}
+function wireVidTap(w,vid){
+ // progress bar only; mute/pause gestures live on the reel surface (IG-style)
+ if(vid){const bar=w.querySelector('.vprog i');if(bar)vid.addEventListener('timeupdate',()=>{if(vid.duration)bar.style.width=(vid.currentTime/vid.duration*100)+'%'})}
+ else{const ov=w.querySelector('.vytov');if(ov)ov.addEventListener('click',e=>{e.stopPropagation();const f=w.querySelector('iframe');ytMuted=!ytMuted;if(f&&f.contentWindow)f.contentWindow.postMessage(JSON.stringify({event:'command',func:ytMuted?'mute':'unMute',args:''}),'*');flashMute(ytMuted)})}
+}
+let ytMuted=true;
+async function hydrateVis(s){
+ s.querySelectorAll('.vcir[data-cir]').forEach(el=>{try{buildCircuit(el,JSON.parse(decodeURIComponent(el.dataset.cir)))}catch(e){el.innerHTML=''}});
+ s.querySelectorAll('.vchart[data-chart]').forEach(el=>{try{buildChart(el,JSON.parse(decodeURIComponent(el.dataset.chart)))}catch(e){el.innerHTML=''}});
+ s.querySelectorAll('.vvid[data-vid]').forEach(async el=>{
+  let v={};try{v=JSON.parse(decodeURIComponent(el.dataset.vid))}catch(e){}
+  const ph=el.querySelector('.vimgph');
+  if(v.yt){if(ph)ph.outerHTML=`<div class="vwrap"><iframe class="vyt" src="https://www.youtube-nocookie.com/embed/${esc(v.yt)}?autoplay=1&mute=1&controls=0&loop=1&playlist=${esc(v.yt)}&playsinline=1&rel=0&modestbranding=1&enablejsapi=1" title="Video" allow="autoplay; encrypted-media; picture-in-picture" loading="lazy"></iframe><div class="vytov" aria-label="Pause or play the clip"></div>${vidOverlay()}</div>`;
+   const w=el.querySelector('.vwrap');if(w)wireVidTap(w,null);const cr=el.querySelector('.vimgcr');if(cr)cr.textContent='YouTube';return}
+  const vid=v.q?await fetchVideo(v.q):null;
+  if(vid&&ph){ph.outerHTML=`<div class="vwrap"><video class="vclip" src="${vid.cands[0]}"${vid.poster?` poster="${vid.poster}"`:''} muted loop playsinline autoplay preload="auto"></video>${vidOverlay()}<div class="vprog"><i></i></div></div>`;
+   const w=el.querySelector('.vwrap');const vv=w&&w.querySelector('video');
+   if(w)wireVidTap(w,vv);
+   let ci=0;
+   const vidFail=()=>{const reel=w.closest('.reel');if(reel)reel.classList.remove('immersive');w.outerHTML=`<div class="vkey"><span>${esc(v.q||'Video')}</span></div>`;const cr0=el.querySelector('.vimgcr');if(cr0)cr0.remove()};
+   const next=()=>{ci++;if(ci<vid.cands.length&&document.contains(vv)){vv.src=vid.cands[ci];vv.load();vv.play().catch(()=>{});arm()}else vidFail()};
+   const arm=()=>setTimeout(()=>{if(vv.readyState===0&&document.contains(vv))next()},9000);
+   if(vv){vv.addEventListener('error',next);arm()}
+   const cr=el.querySelector('.vimgcr');if(cr)cr.textContent=(vid.art?vid.art+' / ':'')+(vid.lic?vid.lic+' / ':'')+vid.from;}
+  else if(ph){const rl=el.closest('.reel');if(rl)rl.classList.remove('immersive');ph.outerHTML=`<div class="vkey"><span>${esc(v.q||'Video')}</span></div>`;const cr=el.querySelector('.vimgcr');if(cr)cr.remove()}
+ });
+ s.querySelectorAll('.vimg[data-q]').forEach(async el=>{
+  const q=el.dataset.q,ph=el.querySelector('.vimgph');
+  const img=await fetchImage(q);
+  if(img&&ph){ph.outerHTML=`<img class="vphoto" src="${img.src}" alt="${esc(q)}" loading="lazy">`;
+   const cr=el.querySelector('.vimgcr');if(cr)cr.textContent=(img.art?img.art+' / ':'')+(img.lic?img.lic+' / ':'')+(img.from||'Wikimedia Commons');}
+  else if(ph){const rl=el.closest('.reel');if(rl)rl.classList.remove('immersive');ph.outerHTML=`<div class="vkey"><span>${esc(q)}</span></div>`;const cr=el.querySelector('.vimgcr');if(cr)cr.remove()}
+ });
+}
+function demoHTML(d){
+ if(!d)return '';
+ if(d.kind==='pipeline')return `<div class="demo"><span class="badge">${esc(d.badge||'')}</span><div class="pipe">`+d.stages.map(x=>`<div class="stg">${esc(x)}</div>`).join('')+`</div><div class="cap"></div></div>`;
+ if(d.kind==='tree')return `<div class="demo"><span class="badge">${esc(d.badge)}</span> <span style="font-size:13px;opacity:.85;color:#fff">${esc(d.who)}</span><div class="tree"><div class="stg root">${esc(d.root)}</div><div class="kids">`+d.kids.map(k=>`<div class="stg kid">${esc(k)}</div>`).join('')+`</div></div><div class="cap"></div></div>`;
+ if(d.kind==='tokens')return `<div class="demo"><div style="padding-top:14px">`+d.tokens.map(t=>`<span class="tok ${t[1]}"><small>${t[1]==='symbol'||t[1]==='number'?'':t[1]}</small>${esc(t[0])}</span>`).join('')+`</div><div class="qcode" style="margin-top:12px">${esc(d.bad)}</div><div class="errbox">${esc(d.err)}</div><div class="cap"></div></div>`;
+ return `<div class="demo"><div class="code">`+d.code.map((l,k)=>`<div class="ln${(d.dim||[]).includes(k)?' dim':''}">${esc(l)||' '}</div>`).join('')+`</div><div class="mem"></div><div class="term"></div><div class="cap"></div></div>`;
+}
+const nSteps=d=>d.kind==='tree'?d.kids.length+2:d.kind==='pipeline'?d.stages.length+1:d.kind==='tokens'?d.tokens.length+3:d.steps.length;
+function applyStep(s,d,k){const cap=s.querySelector('.demo .cap');if(!cap)return;
+ if(d.kind==='pipeline'){s.querySelectorAll('.stg').forEach((e,j)=>e.classList.toggle('on',j<=k));cap.textContent=['Source code you write','The compiler translates it','A runnable program','The program prints output','Done'][Math.min(k,4)];return}
+ if(d.kind==='tree'){s.querySelector('.root').classList.toggle('on',k>=1);s.querySelectorAll('.kid').forEach((e,j)=>e.classList.toggle('on',k>=j+2));cap.textContent=k<1?'Made in 1972':k===1?'C is the root':'Other languages borrowed its ideas';return}
+ if(d.kind==='tokens'){s.querySelectorAll('.tok').forEach((e,j)=>e.classList.toggle('show',j<=k));const n=d.tokens.length;
+  if(k===n){s.querySelector('.errbox').classList.remove('show');cap.textContent='Now name a variable "return"'}else if(k>n){s.querySelector('.errbox').classList.add('show');cap.textContent='return is reserved, so the compiler stops'}else cap.textContent=d.tokens[k][1]==='keyword'?'Keyword: belongs to C':d.tokens[k][1]==='identifier'?'Identifier: a name you choose':'';return}
+ const p=d.steps[k];s.querySelectorAll('.code .ln').forEach((e,j)=>{e.classList.toggle('show',j<p.reveal);e.classList.toggle('hl',j===p.hl)});
+ s.querySelector('.mem').innerHTML=p.mem.map(m=>`<div class="box${m.c?' c':''}"${m.w?` style="min-width:${40+m.w*14}px"`:''}><b>${esc(m.t)}</b><i>${esc(m.n)}${m.v!==undefined&&!m.w?' = '+esc(m.v):''}</i>${m.w?`<small>${esc(m.v)}</small>`:''}</div>`).join('');
+ s.querySelector('.term').textContent=p.term||'';cap.textContent=p.cap||'';fitStage(s)}
+let dtState=null;
+function startDemo(s,r,ms){clearInterval(dt);dt=null;const d=r.demo;if(!d)return;const n=nSteps(d);dtState={s,d,ms,k:0,n};applyStep(s,d,0);const qd=dtState;dt=setInterval(()=>{qd.k++;if(qd.k<n)applyStep(s,d,qd.k);else{clearInterval(dt);if(dtState===qd)dt=null}},ms)}
+function demoPause(){if(dt){clearInterval(dt);dt=null}}
+function demoResume(){if(!dtState||dt||dtState.k>=dtState.n)return;const{s,d,ms,n}=dtState;const qd=dtState;dt=setInterval(()=>{qd.k++;if(qd.k<n)applyStep(s,d,qd.k);else{clearInterval(dt);if(dtState===qd)dt=null}},ms)}
+function wordPause(){if(wt){clearInterval(wt);wt=null}}
+function wordResume(){if(!wtState||wt)return;if(wtState.n>=wtState.ws.length)return;const q=wtState;wt=setInterval(()=>{if(q.n<q.ws.length)q.ws[q.n++].classList.add('on');else{clearInterval(wt);if(wtState===q)wt=null}},q.step)}
+
+/* widgets */
+function widgetHTML(w){
+ if(w.kind==='counter')return `<div class="wid"><div class="row2">int ${w.name} = <b class="v">${w.start}</b>;</div><div class="mem"><div class="box c"><b>int</b><i>${w.name} = <span class="v">${w.start}</span></i></div></div><button data-a="-1">-1</button><button data-a="1">+1</button><button data-a="x2">x2</button><button data-a="r">reset</button></div>`;
+ if(w.kind==='scanf')return `<div class="wid"><div class="row2">scanf("%d", &amp;age);</div><input type="number" inputmode="numeric" placeholder="17" value="17" aria-label="Age input"><div class="term" style="margin-top:4px"></div></div>`;
+ if(w.kind==='calc')return `<div class="wid"><input type="number" class="a" value="10" aria-label="First number"> <input type="number" class="b" value="3" aria-label="Second number"><div class="out"></div></div>`;
+ if(w.kind==='ifelse')return `<div class="wid"><label>age = <input type="number" value="20"></label><div class="code"><div class="ln show">if (age &gt;= 18) {</div><div class="ln show">  printf("Adult");</div><div class="ln show">} else {</div><div class="ln show">  printf("Minor");</div><div class="ln show">}</div></div><div class="term" style="margin-top:6px"></div></div>`;
+ if(w.kind==='while')return `<div class="wid"><div class="code"><div class="ln show">int n = <b class="n">3</b>;</div><div class="ln show">while (n &gt; 0) {</div><div class="ln show">  printf("%d\\n", n);</div><div class="ln show">  n--;</div><div class="ln show">}</div></div><input type="range" min="1" max="8" value="3" aria-label="Starting n"><div class="hint2">Starts at 3, like the narration. Slide to change it.</div><div class="term"></div></div>`;
+ if(w.kind==='switch')return `<div class="wid"><label>day = <input type="number" min="0" max="9" value="2"></label><div class="code"><div class="ln show">switch (day) {</div><div class="ln show">  case 1: printf("Monday"); break;</div><div class="ln show">  case 2: printf("Tuesday"); break;</div><div class="ln show">  default: printf("Other day");</div><div class="ln show">}</div></div><div class="hint2">Starts at 2, like the narration. Try 1, 2 or any other number.</div><div class="term" style="margin-top:6px"></div></div>`;
+ if(w.kind==='loop')return `<div class="wid"><div class="row2">for (int i = 1; i &lt;= <b class="n">3</b>; i++) printf("%d\\n", i);</div><input type="range" min="1" max="10" value="3" aria-label="Loop count"><div class="hint2">Starts at 3, like the narration. Slide to change it.</div><div class="term"></div></div>`;
+ if(w.kind==='lookup'){const ins=w.inputs.map(inp=>inp.type==='range'
+   ?`<label>${esc(inp.label||inp.id)} <input type="range" data-id="${esc(inp.id)}" min="${inp.min}" max="${inp.max}" value="${inp.value}" aria-label="${esc(inp.label||inp.id)}"></label>`
+   :`<label>${esc(inp.label||inp.id)} <select data-id="${esc(inp.id)}" aria-label="${esc(inp.label||inp.id)}">`+inp.options.map(o=>`<option${String(o)===String(inp.value)?' selected':''}>${esc(o)}</option>`).join('')+`</select></label>`).join(' ');
+  return `<div class="wid"><div class="lrow">${ins}</div><div class="code"></div><div class="term"></div><div class="hint2">${esc(w.hint||'')}</div></div>`}
+ return '';
+}
+function wireWidget(s,w){const q=x=>s.querySelector('.wid '+x);
+ if(w.kind==='counter'){let v=w.start;const set=()=>s.querySelectorAll('.wid .v').forEach(e=>e.textContent=v);s.querySelectorAll('.wid button').forEach(b=>b.onclick=()=>{const a=b.dataset.a;v=a==='r'?w.start:a==='x2'?v*2:v+ +a;set()})}
+ if(w.kind==='scanf'){const i=q('input'),t=q('.term'),u=()=>{const v=parseInt(i.value);t.textContent='Enter your age: '+(i.value||'')+'\n'+(isNaN(v)?'(scanf got no number)':'You are '+v)};i.oninput=u;u()}
+ if(w.kind==='calc'){const a=q('.a'),b=q('.b'),o=q('.out'),u=()=>{const x=parseInt(a.value),y=parseInt(b.value);if(isNaN(x)||isNaN(y)){o.textContent='';return}
+  o.innerHTML=[['+',x+y],['-',x-y],['*',x*y],['/',y===0?'crash (divide by zero)':Math.trunc(x/y)],['%',y===0?'crash (divide by zero)':x%y]].map(r=>`<div class="row2">${x} ${r[0]} ${y} = <b>${r[1]}</b></div>`).join('')};a.oninput=u;b.oninput=u;u()}
+ if(w.kind==='ifelse'){const i=q('input'),t=q('.term'),ls=s.querySelectorAll('.wid .ln'),u=()=>{const v=parseInt(i.value);if(isNaN(v)){t.textContent='';return}const ad=v>=18;t.textContent=ad?'Adult':'Minor';ls.forEach((e,j)=>e.classList.toggle('hl',ad?(j===0||j===1):(j===0||j===2||j===3)))};i.oninput=u;u()}
+ if(w.kind==='while'){const i=q('input'),t=q('.term'),n=q('.n'),u=()=>{const v=+i.value;n.textContent=v;t.textContent=Array.from({length:v},(_,k)=>v-k).join('\n')+'\n(loop ran '+v+' times, then n is 0 and it stops)'};i.oninput=u;u()}
+ if(w.kind==='switch'){const i=q('input'),t=q('.term'),ls=s.querySelectorAll('.wid .ln'),u=()=>{const v=parseInt(i.value);if(isNaN(v)){t.textContent='';return}const k=v===1?1:v===2?2:3;t.textContent=['','Monday','Tuesday','Other day'][k];ls.forEach((e,j)=>e.classList.toggle('hl',j===k))};i.oninput=u;u()}
+ if(w.kind==='loop'){const i=q('input'),t=q('.term'),n=q('.n'),u=()=>{const v=+i.value;n.textContent=v;t.textContent=Array.from({length:v},(_,k)=>k+1).join('\n')+'\n('+v+' times)'};i.oninput=u;u()}
+ if(w.kind==='lookup'){const ctrls=[...s.querySelectorAll('.wid [data-id]')];
+  const key=()=>w.inputs.map(inp=>ctrls.find(c=>c.dataset.id===inp.id).value).join(',');
+  const u=()=>{const k=key(),lines=w.codes[k]||[],hl=w.hl[k]||[];
+   s.querySelector('.wid .code').innerHTML=lines.map((l,j)=>`<div class="ln show${hl.includes(j)?' hl':''}">${esc(l)||' '}</div>`).join('');
+   s.querySelector('.wid .term').textContent=w.out[k]||''};
+  ctrls.forEach(c=>c.oninput=u);u()}
+}
+
+/* narration: Kokoro mp3 only - pre-rendered clips for the built-in course (including
+   inside For-you/custom sets). Reels without a clip play silent with captions:
+   no system voices anywhere (Sai, 6 Dec). */
+let CIDS=null;
+function courseIds(){if(!CIDS){CIDS=new Set();try{(COURSE?COURSE.chapters:[]).forEach(ch=>ch.reels.forEach(r=>{if(r.id)CIDS.add(r.id)}))}catch(e){}}return CIDS}
+function hasMp3(r){return !!(r&&r.id&&courseIds().has(r.id))}
+function stopSpeak(){}
+
+function buildReader(jumpTo){
+ load();R=(CUST?CUST.reels:CH.reels);const F=feed();F.innerHTML='';
+ $('#chTitle').textContent=CUST?CUST.title:('Chapter '+(CHI+1)+': '+CH.short);
+ R.forEach((r,i)=>{const p=pal[i%pal.length],s=document.createElement('section');s.className='reel';
+ if(r.type==='concept'&&!hasMp3(r)&&r.vis&&(r.vis.type==='video'||r.vis.type==='image')&&r.en&&r.en.script)r.vis={type:'concept'};
+ if(r.type==='concept'&&r.vis&&(r.vis.type==='video'||r.vis.type==='image'))s.classList.add('immersive');if(r.type==='concept')s.classList.add('cr');s.style.cssText=`--a:${p[0]};--b:${p[1]};--c:${p[2]};--d:${p[3]}`;
+  let h='<div class="bg"></div><div class="in">';
+  if(r.type==='concept'&&r.scene&&Array.isArray(r.scene.pieces)&&r.scene.pieces.length<6&&!r.demo&&!r.widget&&typeof autoScene==='function'&&r.en&&r.en.script&&String(r.id||'').charAt(0)==='u')r.scene=null;
+  if(r.type==='concept'&&!r.scene&&!r.demo&&!r.widget&&(!r.vis||r.vis.type==='concept'||r.vis.type==='code')&&typeof autoScene==='function'&&r.en&&r.en.script)r.scene=autoScene(r.title,r.en.script,r.vis&&r.vis.type==='code'?r.vis.code:null,r.keys);
+  if(r.type==='concept'){h+=`<div class="tag">Concept ${i+1}</div><h2>${esc(r.title)}</h2>`+(r.widget?`<div class="pill"><button class="on" data-m="w">Watch</button><button data-m="t">Try it</button></div>`:'')+`<div class="stage">${r.scene?sceneHTML(r.scene,r.title):(r.demo?demoHTML(r.demo):visHTML(r.vis))}</div>${r.scene?`<div class="sc sc1">${r.scene.steps?'<div class="scpath">'+r.scene.steps.map(st=>'<span class="scstep" data-t="'+st.t+'"><i></i>'+esc(st.label)+'</span>').join('')+'</div>':''}<span class="w1"></span></div>`:`<div class="sc">${esc(r.en.script).split(' ').map(w=>`<span class="w">${w} </span>`).join('')}</div>`}`+(!hasMp3(r)?'<div class="novoice">'+(r.en&&r.en.script&&voice?'Preparing voice\u2026':'Voice not available for this reel')+'</div>':'')+(r.id?`<div class="rail2"><button class="r2" data-share aria-label="Send this reel to a friend"><span class="ric">${ic('share',27)}</span></button><button class="r2${isSaved(lid(r.id))?' saved':''}" data-save="${lid(r.id)}" aria-label="Save this reel"><span class="ric">${ic('bm',27)}</span></button></div>`:'')}
+  else{const o=r.en.options,retried=retryMap()[r.id];h+=`<div class="tag">Quick check${retried?' <span class="retrytag">&middot; retrying</span>':''}</div><h2>${esc(r.en.question)}</h2>`+(r.code?`<div class="qcode">${esc(r.code)}</div>`:'')+o.map((x,k)=>`<button class="opt" data-k="${k}">${esc(x)}</button>`).join('')+`<div class="ex">${esc(r.en.explain||'')}</div><div class="lock">Answer to continue</div>`}
+  h+=`<button class="rep" data-rep="${i}">Report a mistake</button></div>`+(i===0?'<div class="hint">Swipe up for the next reel. Tap to pause, double-tap to like, hold to freeze.</div>':'');
+  s.innerHTML=h;F.appendChild(s);hydrateVis(s);fitStage(s);
+  if(r.type==='mcq'){if(st.a[r.id]!==undefined)reveal(s,r,st.a[r.id]);s.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
+   if(st.a[r.id]===r.answer)return;
+   const k=+b.dataset.k;
+   if(k===r.answer){st.a[r.id]=k;save();clearRetry(r.id);const tg=s.querySelector('.retrytag');if(tg)tg.remove();reveal(s,r,k);prog();completeReel(r);const rc=b.getBoundingClientRect();confetti(rc.left+rc.width/2,rc.top+rc.height/2)}
+   else{markRetry(r.id);revealWrong(s,r,k);const tg=s.querySelector('.tag');if(tg&&!tg.querySelector('.retrytag')){const sp=document.createElement('span');sp.className='retrytag';sp.textContent=' \u00b7 retrying';tg.appendChild(sp)}}
+  });s.querySelector('[data-rep]').onclick=()=>openReport(r)}
+  else{const stage=s.querySelector('.stage');
+   const sh=s.querySelector('[data-share]');if(sh)sh.onclick=()=>{sh.classList.add('press');setTimeout(()=>sh.classList.remove('press'),420);const pl={id:r.id?lid(r.id):'',title:r.title||'A study reel',chapter:CUST?CUST.title:('Chapter '+(CHI+1)+': '+CH.short)};if(window.__ssOpenShare)window.__ssOpenShare(pl);else toast('Sign in and make a profile to send reels to friends')};
+   const sv=s.querySelector('[data-save]');if(sv)sv.onclick=()=>{const on=!isSaved(sv.dataset.save);setSave(sv.dataset.save,on);sv.classList.toggle('saved',on);sv.classList.add('press');setTimeout(()=>sv.classList.remove('press'),420);toast(on?'Saved':'Removed from saved')};
+   s.querySelectorAll('.pill button').forEach(b=>b.onclick=()=>{r.__w=b.dataset.m==='t';s.querySelectorAll('.pill button').forEach(x=>x.classList.toggle('on',x===b));
+    if(r.__w){clearInterval(dt);stage.innerHTML=widgetHTML(r.widget);wireWidget(s,r.widget);fitStage(s)}else{stage.innerHTML=demoHTML(r.demo);fitStage(s);play(i)}});
+   s.querySelector('[data-rep]').onclick=()=>openReport(r)}
+ });
+ const fin=document.createElement('section');fin.className='reel fin';fin.style.cssText='--a:#0f3d2e;--b:#1b6b4a;--c:#43e97b;--d:#38f9d7';fin.innerHTML='<div class="bg"></div><div class="in"><h2 id="fh"></h2><div class="sc" id="fs"></div><button class="btn" id="nx"></button><div class="sw" id="fv"></div></div>';F.appendChild(fin);
+ fin.querySelector('#nx').onclick=()=>{
+  if(CUST){leaveToMain();return}
+  if(CHI<COURSE.chapters.length-1)startReader(COURSE.chapters[CHI+1],CHI+1);
+  else{leaveToMain()}
+ };
+ [...F.children].forEach((c,i)=>{c.dataset.i=i;io.observe(c)});
+ if(F.children[0])F.children[0].classList.add('live');
+ F.scrollTop=0;cur=0;prog();renderStreak();
+ $('#vkb').style.display='none';
+ updateSpd();
+ if(jumpTo>0){setTimeout(()=>{const t=Math.min(jumpTo,F.children.length-1);F.scrollTop=F.children[t].offsetTop},60)}
+ // prefetch this chapter's clips into the service-worker cache for offline use
+ setTimeout(()=>{R.forEach(r=>{if(!hasMp3(r))return;try{fetch('audio/'+vk+'/'+r.id+'.mp3')}catch(e){}})},1500);
+}
+function reveal(s,r,k){s.querySelectorAll('.opt').forEach((b,j)=>{b.disabled=true;if(j===r.answer)b.classList.add('ok')});s.querySelector('.ex').classList.add('on');s.querySelector('.lock').textContent=k===r.answer?'Correct':'Not quite. Tap the right answer to continue.'}
+function revealWrong(s,r,k){s.__miss=(s.__miss||0)+1;s.querySelectorAll('.opt').forEach((b,j)=>{if(j===k){b.classList.add('no');b.disabled=true}});const lk=s.querySelector('.lock');if(s.__miss>=2){s.querySelectorAll('.opt').forEach((b,j)=>{if(j===r.answer)b.classList.add('ok')});s.querySelector('.ex').classList.add('on');lk.textContent='Not quite. Here is the answer, tap it to continue.'}else{lk.textContent='Not quite. Almost everyone picks that. Look again and try another option.'}}
+const allowed=()=>{for(let i=0;i<R.length;i++)if(R[i].type==='mcq'&&st.a[R[i].id]===undefined)return i;return R.length};
+function prog(){
+ $('#cnt').textContent=Math.min(cur+1,R.length)+'/'+R.length;
+ const rpi=$('#rprog i');if(rpi){const Fn=feed().children.length;rpi.style.width=(Fn>1?(Math.min(cur,Fn-1)/(Fn-1)*100):0)+'%'}
+ const seen=R.filter((r,i)=>r.type==='concept'?st.seen>i:st.a[r.id]!==undefined).length;
+ const done=seen===R.length,q=R.filter(r=>r.type==='mcq'),ok=q.filter(r=>st.a[r.id]===r.answer).length;
+ $('#fh').textContent=done?(CUST?'Set complete':'Chapter complete'):'Not finished yet';
+ $('#fs').textContent=done?('You finished all '+R.length+' reels.'+(q.length?' Quiz score: '+ok+' of '+q.length+'.':'')):'Finish every reel and answer every quiz to complete this.';
+ $('#nx').textContent=CUST?'Back home':(CHI<COURSE.chapters.length-1?'Next: '+COURSE.chapters[CHI+1].short:'Back home');
+ $('#fv').textContent=CUST?(R.some(hasMp3)?'Voice: Kokoro TTS (Apache-2.0)':'Voice: auto free TTS (Aura)'):'Voice: Kokoro TTS (Apache-2.0)';
+}
+function noteLast(){if(CUST&&/^(rev|fy|pl):/.test(String(CUST._id||'')))return;store.set('ss:last',CUST?{kind:'set',id:CUST._id,idx:cur,title:CUST.title+' · card '+(cur+1)}:{kind:'course',chi:CHI,idx:cur,title:'Chapter '+(CHI+1)+': '+CH.short+' · reel '+(cur+1)})}
+const ttsP={};let ttsCapHit=false,ttsAiLimit=false;
+function ttsGet(txt){txt=String(txt||'').trim();if(!txt)return Promise.resolve(null);const key=txt.length+':'+txt.slice(0,48);
+ if(ttsP[key])return ttsP[key];
+ ttsP[key]=(async()=>{for(let t=0;t<2;t++){try{const res=await fetch('api/tts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:txt.slice(0,1200),u:aiUid(),voice:vk})});
+   if(res.status===429){ttsCapHit=true;delete ttsP[key];return null}
+   if(!res.ok){const j=await res.json().catch(()=>({}));if(j.error==='ailimit'){ttsCapHit=true;ttsAiLimit=true;delete ttsP[key];return null}throw new Error('tts')}const b=await res.blob();if(!b||b.size<100)throw new Error('tts');return URL.createObjectURL(b)}catch(e){await new Promise(r=>setTimeout(r,700))}}
+  delete ttsP[key];return null})().then(u=>{if(!u)delete ttsP[key];return u});
+ return ttsP[key]}
+function ttsFor(r,s,i){const txt=((r.en&&r.en.script)||'').trim();if(!txt)return;
+ for(let j=i+1;j<=i+3&&j<R.length;j++){const n=R[j];if(n&&n.en&&n.en.script&&!hasMp3(n))ttsGet(n.en.script)}
+ ttsGet(txt).then(u=>{const lbl=s&&s.querySelector('.novoice');
+  if(!u){if(lbl)lbl.textContent=ttsCapHit?(ttsAiLimit?'Free voice allowance used up for today. Text only for now.':'Daily voice limit reached. Text only for now.'):'Voice not available for this reel';return}
+  if(cur!==i||R[cur]!==r)return;if(lbl)lbl.remove();au.playbackRate=speed;au.onloadedmetadata=null;au.onerror=null;au.src=u;au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}});if(s)s.__scTTS=true})}
+function fitStage(s){const st=s&&s.querySelector('.stage');if(!st)return;const d=st.querySelector('.demo,.wid');if(!d)return;d.style.transform='';const sw=st.clientWidth,sh=st.clientHeight,dw=d.offsetWidth,dh=d.offsetHeight;if(!sw||!sh||!dw||!dh)return;const k=Math.min(1.14,sw/dw,sh/dh);if(k<0.995)d.style.transform='scale('+k.toFixed(3)+')'}
+window.addEventListener('resize',()=>{document.querySelectorAll('.reel.cr').forEach(fitStage)});
+function play(i){clearInterval(wt);clearInterval(dt);wt=null;dt=null;wtState=null;dtState=null;tapPaused=false;au.pause();stopSpeak();const F=feed(),s=F.children[i];if(!s||i>=R.length)return;const r=R[i];cur=i;
+ noteLast();
+ if(r.type==='concept'){const ws=[...s.querySelectorAll('.w')];ws.forEach(w=>w.classList.remove('on'));
+  const timerStart=ms=>{if(r.demo&&!r.__w)startDemo(s,r,Math.max(ms*Math.max(ws.length,1)/Math.max(nSteps(r.demo),1),1100));wtState={ws,n:0,step:ms/speed};const q=wtState;wt=setInterval(()=>{if(q.n<q.ws.length)q.ws[q.n++].classList.add('on');else{clearInterval(wt);if(wtState===q)wt=null}},ms/speed)};
+  if(voice&&hasMp3(r)){
+   au.playbackRate=speed;
+   au.onloadedmetadata=()=>timerStart(Math.max(au.duration-1.5,2)*1000/Math.max(ws.length,1));au.onerror=()=>timerStart(300);au.src='audio/'+vk+'/'+r.id+'.mp3';au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}timerStart(300)})
+  }else{timerStart(300);if(voice&&r.en&&r.en.script)ttsFor(r,s,i)}
+  if(st.seen<i+1){st.seen=i+1;save();completeReel(r)}
+  if(r.scene&&!r.__w&&typeof scenePlay==='function'){s.__scData=r.scene;s.__scSent=undefined;s.__scHasAudio=hasMp3(r);scenePlay(s)}}
+ else if(voice&&hasMp3(r)){au.playbackRate=speed;au.onloadedmetadata=null;au.onerror=null;au.src='audio/'+vk+'/'+r.id+'.mp3';au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}})}
+ /* preload the next reel: hydrate its visuals and prefetch its narration clip */
+ if(i+1<R.length){const nxS=F.children[i+1];if(nxS){try{hydrateVis(nxS)}catch(e){}}const nr=R[i+1];if(nr&&hasMp3(nr)){try{fetch('audio/'+vk+'/'+nr.id+'.mp3')}catch(e){}}}
+}
+const io=new IntersectionObserver(es=>es.forEach(e=>{const on=e.isIntersecting&&e.intersectionRatio>.6;e.target.classList.toggle('live',on);e.target.querySelectorAll('video.vclip').forEach(v=>{if(on)v.play().catch(()=>{});else v.pause()});if(on){const i=+e.target.dataset.i;if(isNaN(i))return;const lim=allowed();if(i>lim){feed().children[lim].scrollIntoView({behavior:'smooth'});return}cur=i;prog();play(i)}}),{root:$('#feed'),threshold:[.6]});
+function startReader(chapter,idx,custom,jumpTo){
+ stopAll();
+ if(typeof custom==='number'){jumpTo=custom;custom=false}
+ if(custom){CUST=chapter;CH=null;CHI=0}else{CUST=null;CH=chapter;CHI=idx}
+ REVIEW=!!(custom&&CUST&&String(CUST._id||'').startsWith('rev:'));
+ show('reader');buildReader(jumpTo||0);
+}
+function stopAll(){clearInterval(wt);clearInterval(dt);au.pause();stopSpeak()}
+function leaveToMain(fromPop){
+ if(!fromPop){const vis=[...document.querySelectorAll('.view')].find(v=>!v.hidden);navBack(vis?{view:vis.id}:null);return}
+ const sid=CUST?String(CUST._id||''):'';
+ stopAll();closeSheets();show('main',true);renderHomeTab();setTab(curTab,true);
+ if(sid.startsWith('pl:')){
+  const p=store.get('ss:p:'+sid,{a:{}});
+  let placed=COURSE.chapters.length-1;
+  for(let i=0;i<COURSE.chapters.length;i++){const q=COURSE.chapters[i].reels.find(r=>r.type==='mcq');if(q&&p.a[q.id]!==q.answer){placed=i;break}}
+  store.set('ss:placed',{chi:placed,ts:Date.now()});
+  renderHomeTab();
+  setTimeout(()=>toast('Placement: start with Chapter '+(placed+1)),300);
+ }
+}
+
+/* centre flash for pause/mute */
+function flashIcon(svg){let f=$('#mflash');if(!f)return;f.innerHTML=svg;f.classList.add('on');clearTimeout(flashIcon.t);flashIcon.t=setTimeout(()=>f.classList.remove('on'),700)}
+function flashMute(muted){flashIcon(muted?SPK_OFF:SPK_ON)}
+function flashPause(paused){flashIcon(paused?IC_PAUSE:IC_PLAY)}
+function narrationPause(){au.pause()}
+function narrationResume(){if(!voice)return;if(au.src&&!au.ended)au.play().catch(()=>{})}
+/* IG-style gestures on the feed, on Pointer Events so real Android touch works:
+   tap = pause/play (centre icon flash), double-tap = like with heart burst,
+   long-press = hold (pause + hide UI), vertical swipe = native scroll (touch-action: pan-y).
+   Sound is controlled only by the speaker icon, top right. */
+function buzz(ms){try{if(navigator.vibrate)navigator.vibrate(ms)}catch(e){}}
+let holdT=null,holding=false,tapPaused=false,pdX=0,pdY=0,pMoved=false,tapTimer=null,lastTapT=0,lastTapX=0,lastTapY=0,needSoundTap=false,soundToastShown=false;
+const readerEl=$('#reader');
+function interactiveTap(t){return !!(t.closest('button,input,select,textarea,a,.wid,.opt,.pill,label,.vwrap'))}
+function pauseAll(){const s=feed().children[cur];if(s){const v=s.querySelector('video.vclip');if(v)v.pause()}au.pause();wordPause();demoPause()}
+function resumeIfClear(){if(holding||tapPaused)return;const s=feed().children[cur];if(s){const v=s.querySelector('video.vclip');if(v)v.play().catch(()=>{})}narrationResume();wordResume();demoResume()}
+function holdPauseOn(){
+ holding=true;
+ pauseAll();
+ readerEl.classList.add('holding');
+ buzz(8);
+}
+function holdPauseOff(){
+ if(!holding)return;
+ holding=false;
+ readerEl.classList.remove('holding');
+ resumeIfClear();
+}
+feed().addEventListener('contextmenu',e=>e.preventDefault());
+feed().addEventListener('pointerdown',e=>{
+ if(e.button>0)return;
+ pdX=e.clientX;pdY=e.clientY;pMoved=false;
+ clearTimeout(holdT);holdT=null;
+ if(interactiveTap(e.target))return;
+ holdT=setTimeout(holdPauseOn,350);
+});
+feed().addEventListener('pointermove',e=>{
+ if(holding&&(Math.abs(e.clientX-pdX)>12||Math.abs(e.clientY-pdY)>12))holdPauseOff();
+ if(holdT&&(Math.abs(e.clientX-pdX)>12||Math.abs(e.clientY-pdY)>12)){pMoved=true;clearTimeout(holdT);holdT=null}
+});
+feed().addEventListener('pointerup',e=>{
+ clearTimeout(holdT);holdT=null;
+ if(holding){holdPauseOff();return}
+ if(pMoved)return;
+ if(Math.abs(e.clientX-pdX)>12||Math.abs(e.clientY-pdY)>12)return;
+ if(interactiveTap(e.target))return;
+ if(needSoundTap){needSoundTap=false;tapPaused=false;play(cur);return}
+ const now=Date.now(),cx=e.clientX,cy=e.clientY;
+ if(now-lastTapT<300&&Math.abs(cx-lastTapX)<44&&Math.abs(cy-lastTapY)<66){
+  lastTapT=0;clearTimeout(tapTimer);likeCurrent(cx,cy);buzz(15);return}
+ lastTapT=now;lastTapX=cx;lastTapY=cy;
+ tapTimer=setTimeout(()=>{tapPaused=!tapPaused;flashPause(tapPaused);if(tapPaused)pauseAll();else resumeIfClear();buzz(6)},280);
+});
+feed().addEventListener('pointercancel',()=>{clearTimeout(holdT);holdT=null;if(holding)holdPauseOff()});
+feed().addEventListener('dragstart',e=>e.preventDefault());
+
+/* reader chrome */
+$('#bk').onclick=leaveToMain;
+/* thin progress bar with drag-to-scrub across the reel set */
+const rprogEl=$('#rprog');
+let scrubbing=false;
+function scrubTo(x){const F=feed(),n=F.children.length;if(n<2)return;const rc=rprogEl.getBoundingClientRect();const ratio=Math.min(1,Math.max(0,(x-rc.left)/rc.width));const idx=Math.round(ratio*(n-1));const t=F.children[idx];if(t&&idx!==cur)F.scrollTop=t.offsetTop}
+rprogEl.addEventListener('pointerdown',e=>{scrubbing=true;try{rprogEl.setPointerCapture(e.pointerId)}catch(err){}buzz(4);scrubTo(e.clientX)});
+rprogEl.addEventListener('pointermove',e=>{if(scrubbing)scrubTo(e.clientX)});
+rprogEl.addEventListener('pointerup',()=>{scrubbing=false});
+rprogEl.addEventListener('pointercancel',()=>{scrubbing=false});
+const sndB=$('#snd');
+const paintSnd=()=>{sndB.classList.toggle('on',voice);sndB.innerHTML=voice?SPK_ON:SPK_OFF;sndB.setAttribute('aria-label',voice?'Voice on':'Voice off')};
+paintSnd();
+sndB.onclick=()=>{voice=!voice;store.set('ss:snd',voice?1:0);paintSnd();if(!voice){au.pause();stopSpeak()}else play(cur)};
+const vkb=$('#vkb');vkb.textContent=vk==='mi'?'Michael':'Heart';
+vkb.onclick=()=>{vk=vk==='mi'?'en':'mi';store.set('ss:vk',vk);vkb.textContent=vk==='mi'?'Michael':'Heart';syncSeg();if(voice&&!CUST)play(cur)};
+const spdb=$('#spd');
+function updateSpd(){spdb.textContent=speed+'\u00d7';syncSeg()}
+spdb.onclick=()=>{speed=speed===0.75?1:speed===1?1.25:0.75;store.set('ss:speed',speed);au.playbackRate=speed;updateSpd();if(voice&&!CUST)play(cur)};
+
+/* comments (on-device) */
+let curComLid=null;
+function comCount(l){return store.get('ss:com:'+l,[]).length}
+function renderComments(){
+ const list=store.get('ss:com:'+curComLid,[]);
+ $('#comList').innerHTML=list.length?list.map(c=>`<div class="com"><b>You</b><span>${esc(c.t)}</span><small>${new Date(c.ts).toLocaleDateString()}</small></div>`).join(''):'<p class="note">No comments yet. Comments stay on this device.</p>';
+}
+function openComments(l){curComLid=l;renderComments();openSheet('#comSheet')}
+$('#comSend').onclick=()=>{
+ const v=$('#comIn').value.trim();if(!v||!curComLid)return;
+ const list=store.get('ss:com:'+curComLid,[]);list.unshift({t:v,ts:Date.now()});
+ store.set('ss:com:'+curComLid,list.slice(0,100));
+ $('#comIn').value='';renderComments();
+ document.querySelectorAll('[data-com]').forEach(b=>{if(b.dataset.com===curComLid){const c=b.querySelector('.cc');if(c){const n=comCount(curComLid);c.hidden=!n;c.textContent=n}}});
+};
+/* sheets */
+function openSheet(id){$(id).hidden=false;navPush({kind:'sheet',id})}
+function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>{if(s.id!=='onboard')s.hidden=true})}
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{const sh=b.closest('.sheet');navBack(sh?{sheet:sh.id}:null)});
+document.querySelectorAll('.sheet').forEach(s=>{if(s.id!=='onboard')s.addEventListener('click',e=>{if(e.target===s)navBack({sheet:s.id})})});
+$('#chTitle').onclick=()=>{
+ if(CUST)return;
+ $('#chSheetList').innerHTML=COURSE.chapters.map((ch,i)=>{const pct=chapterProg(ch);
+  return `<button class="shrow${i===CHI?' cur':''}" data-ch="${i}"><span class="num">${i+1}</span><span style="flex:1;min-width:0"><b>${esc(ch.short)}</b><small>${ch.reels.length} reels</small></span><span class="pct">${pct}%</span></button>`}).join('');
+ $('#chSheetList').querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{closeSheets();startReader(COURSE.chapters[+b.dataset.ch],+b.dataset.ch)});
+ openSheet('#chSheet');
+};
+$('#cnt').onclick=()=>{
+ const lim=allowed();
+ $('#reelSheetList').innerHTML=R.map((r,i)=>{
+  const locked=i>lim,title=r.type==='mcq'?'Quick check':r.title;
+  return `<button class="shrow${i===cur?' cur':''}" data-r="${i}"${locked?' disabled style="opacity:.5"':''}><span class="num">${i+1}</span><span style="flex:1;min-width:0"><b>${esc(title)}</b></span>${retryMap()[r.id]?'<span class="rt">retrying</span>':''}${locked?'<span class="lk">locked</span>':''}</button>`}).join('');
+ $('#reelSheetList').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const i=+b.dataset.r;if(i>allowed())return;closeSheets();feed().children[i].scrollIntoView({behavior:'smooth'})});
+ openSheet('#reelSheet');
 };
 
-class UiError extends Error {
-  constructor(message, next) {
-    super(message);
-    this.next = next;
-  }
+/* profile settings */
+function syncSeg(){
+ document.querySelectorAll('#segVoice button').forEach(b=>b.classList.toggle('on',b.dataset.v===vk));
+ document.querySelectorAll('#segSpeed button').forEach(b=>b.classList.toggle('on',+b.dataset.v===speed));
 }
+document.querySelectorAll('#segVoice button').forEach(b=>b.onclick=()=>{vk=b.dataset.v;store.set('ss:vk',vk);vkb.textContent=vk==='mi'?'Michael':'Heart';syncSeg()});
+document.querySelectorAll('#segSpeed button').forEach(b=>b.onclick=()=>{speed=+b.dataset.v;store.set('ss:speed',speed);au.playbackRate=speed;updateSpd()});
+$('#wipe').onclick=()=>{if(confirm('Delete all progress, saved reels and settings from this device?')){localStorage.clear();location.reload()}};
+$('#repSend').onclick=()=>{
+ const reason=(document.querySelector('input[name=rep]:checked')||{}).value||REASONS[0];
+ const note=$('#repNote').value.trim();
+ const list=store.get('ss:reports',[]);
+ list.unshift({id:'r'+Date.now().toString(36),reel:repTarget?(repTarget.type==='mcq'?'Quick check':repTarget.title):'',where:CUST?(CUST.title||'My reels'):('Chapter '+(CHI+1)+': '+CH.short),reason,note,ts:Date.now()});
+ store.set('ss:reports',list.slice(0,100));
+ closeSheets();toast('Report saved on this device.');renderReports();
+};
 
-// ---------- screens and messages ----------
+/* offline badge */
+function netState(){$('#offbadge').hidden=navigator.onLine}
+addEventListener('online',netState);addEventListener('offline',netState);
 
-function showScreen(name) {
-  ['pick', 'edit', 'reel', 'quiz'].forEach((screen) => {
-    el('screen-' + screen).hidden = screen !== name;
-  });
+/* onboarding */
+const ART1=`<div class="obart"><svg viewBox="0 0 120 120" fill="none" aria-hidden="true"><g class="float"><rect x="38" y="12" width="58" height="84" rx="13" stroke="#1d1d1f" stroke-width="2.5" opacity=".22"/><rect x="24" y="24" width="58" height="84" rx="13" fill="#fff" stroke="#1d1d1f" stroke-width="2.5"/><path d="M45 54l20 12-20 12z" fill="#0071e3"/><path class="draw" d="M34 92h38" stroke="#1d1d1f" stroke-width="2.5" stroke-linecap="round" opacity=".3"/></g><circle class="pulse" cx="100" cy="26" r="6" fill="#0071e3"/></svg></div>`;
+const ART2=`<div class="obart"><svg viewBox="0 0 120 120" fill="none" aria-hidden="true"><g class="float"><path d="M36 16h32l18 18v64a8 8 0 0 1-8 8H36a8 8 0 0 1-8-8V24a8 8 0 0 1 8-8z" fill="#fff" stroke="#1d1d1f" stroke-width="2.5"/><path d="M68 16v18h18" stroke="#1d1d1f" stroke-width="2.5"/><path class="draw" d="M40 58h34" stroke="#0071e3" stroke-width="2.5" stroke-linecap="round"/><path class="draw d2" d="M40 70h34" stroke="#1d1d1f" stroke-width="2.5" stroke-linecap="round" opacity=".35"/><path class="draw d3" d="M40 82h22" stroke="#1d1d1f" stroke-width="2.5" stroke-linecap="round" opacity=".35"/></g></svg></div>`;
+const ART3=`<div class="obart"><svg viewBox="0 0 120 120" fill="none" aria-hidden="true"><g class="float"><rect x="16" y="26" width="84" height="54" rx="16" fill="#fff" stroke="#1d1d1f" stroke-width="2.5"/><path d="M38 80l-5 16 17-16" fill="#fff" stroke="#1d1d1f" stroke-width="2.5" stroke-linejoin="round"/><circle class="dt" cx="42" cy="53" r="4.5" fill="#0071e3"/><circle class="dt d2" cx="58" cy="53" r="4.5" fill="#0071e3"/><circle class="dt d3" cx="74" cy="53" r="4.5" fill="#0071e3"/></g></svg></div>`;
+const OB=[{auth:true},{acct:true},{profile:true}];
+let obi=0;
+let obUsePhoto=true,obUnState='';
+let obAuthBlocked=false;
+function renderObAuth(){
+ const u=window.__ssUser?window.__ssUser():null;
+ $('#obAuth').innerHTML=u
+  ?`<p class="obok">Signed in as <b>${esc(u.displayName||u.email||'you')}</b></p>`
+  :`<button class="btn gbtn" id="obSignIn" style="width:100%"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>`+(!u&&obAuthBlocked?`<p class="note" style="text-align:center;margin-top:14px">Google sign-in is not enabled for this web address yet. This build keeps your progress on this device only.</p><button class="btn gbtn" id="obSkip" style="width:100%;margin-top:10px">Continue without an account</button>`:'');
+ const b=$('#obSignIn');if(b)b.onclick=()=>{if(window.__ssSignIn)window.__ssSignIn()};
+ const sk=$('#obSkip');if(sk)sk.onclick=()=>{store.set('ss:onboarded',1);$('#onboard').hidden=true;if(window.__ssRenderProfile)window.__ssRenderProfile()};
 }
-
-function setError(message, next) {
-  if (!message) {
-    el('error').hidden = true;
-    el('error').textContent = '';
-    return;
-  }
-  el('error').hidden = false;
-  el('error').textContent = message;
-  const hint = document.createElement('span');
-  hint.className = 'next';
-  hint.textContent = next || '';
-  el('error').appendChild(hint);
+window.__ssAuthBlocked=()=>{obAuthBlocked=true;if(!$('#onboard').hidden)renderObAuth()};
+function renderObAcct(){
+ const body=$('#obBody');
+ const u=window.__ssUser?window.__ssUser():null;
+ const pf=store.get('ss:profile',{});
+ const nm=pf.name||(u&&u.displayName)||'';
+ const hasPh=!!(u&&u.photoURL);
+ body.innerHTML=`<h2>Set up your profile</h2><p>Pick how you show up. Only your username, name, photo and bio are public. Never your email or phone.</p>
+  <div class="obphoto"><div id="obAv" class="igav ph"></div><div><button type="button" class="chip2" id="obPhotoBtn" ${hasPh?'':'hidden'}></button><div class="note" style="margin-top:4px">Photo is optional</div></div></div>
+  <div class="obf"><label for="obUser">Username</label><input id="obUser" maxlength="20" placeholder="e.g. sai.c" autocapitalize="none" autocomplete="off" spellcheck="false"><div class="unst" id="obUst"></div></div>
+  <div class="obf"><label for="obName">Name</label><input id="obName" maxlength="40" placeholder="Your name" value="${esc(nm)}"></div>
+  <div class="obf"><label for="obBio">Bio <span class="opt2">optional</span></label><textarea id="obBio" maxlength="150" rows="2" placeholder="A line about you"></textarea></div>
+  <div class="oberr" id="obErr" aria-live="polite"></div>`;
+ const paint=()=>{
+  const av=$('#obAv');
+  const nameV=($('#obName').value||'?').trim().slice(0,1).toUpperCase()||'?';
+  if(hasPh&&obUsePhoto){av.className='igav';av.innerHTML=`<img src="${esc(u.photoURL)}" alt="" referrerpolicy="no-referrer">`}
+  else{av.className='igav ph';av.textContent=nameV}
+  $('#obPhotoBtn').textContent=obUsePhoto?'Remove photo':'Use Google photo';
+ };
+ $('#obPhotoBtn').onclick=()=>{obUsePhoto=!obUsePhoto;paint()};
+ $('#obName').addEventListener('input',()=>{if(!(hasPh&&obUsePhoto))paint()});
+ obUnState='';
+ if(window.__ssWireUsername)window.__ssWireUsername($('#obUser'),$('#obUst'),st=>{obUnState=st;$('#obErr').textContent=''});
+ paint();obClearErrOnEdit(body);
 }
-
-function setBanner(on) {
-  el('banner').hidden = !on;
-  el('banner').textContent = on
-    ? 'Demo data: no GEMMA_API_KEY is set, so these cards come from a local fixture, not from the model.'
-    : '';
-}
-
-function setBusy(isBusy, label) {
-  state.busy = isBusy;
-  const readButton = el('read');
-  readButton.disabled = isBusy;
-  readButton.textContent = isBusy ? 'Reading the page...' : 'Read the page';
-  const generateButton = el('generate');
-  generateButton.disabled = isBusy || state.text.trim().length < 20;
-  generateButton.textContent = isBusy ? (label || 'Making the reel...') : 'Generate reel';
-  el('choose-again').disabled = isBusy;
-  el('back-image').disabled = isBusy;
-}
-
-// ---------- image prep: plain canvas, no dependency ----------
-
-function loadImage(file) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new UiError('This file could not be opened as an image.', 'Try another photo or screenshot.'));
-    };
-    img.src = url;
-  });
-}
-
-function canvasToBlob(canvas, quality) {
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/jpeg', quality);
-  });
-}
-
-function readAsBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      resolve(result.slice(result.indexOf(',') + 1));
-    };
-    reader.onerror = () => reject(new UiError('This file could not be read.', 'Try another image.'));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function prepareImage(file) {
-  const img = await loadImage(file);
-  const canvas = document.createElement('canvas');
-  let scale = Math.min(1, MAX_EDGE / Math.max(img.width, img.height));
-  let quality = 0.86;
-  let blob = null;
-
-  for (let step = 0; step < 6; step += 1) {
-    canvas.width = Math.max(1, Math.round(img.width * scale));
-    canvas.height = Math.max(1, Math.round(img.height * scale));
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    blob = await canvasToBlob(canvas, quality);
-    if (blob && blob.size <= MAX_BYTES) break;
-    // Too big: drop the quality a little, then shrink, and try again.
-    quality = Math.max(0.55, quality - 0.1);
-    scale = scale * 0.85;
-  }
-
-  if (!blob) throw new UiError('This image could not be prepared.', 'Try another photo or screenshot.');
-
-  return {
-    base64: await readAsBase64(blob),
-    mimeType: 'image/jpeg',
-    previewUrl: URL.createObjectURL(blob),
+function renderOb(back){
+ const s=OB[obi];
+ const body=$('#obBody');
+ if(s.auth){
+  body.innerHTML=`<div class="authart"><img class="obimg" src="icons/icon-192.png" alt=""><i class="ring"></i></div><h2>Snapstudy</h2><p>Study anything, one reel at a time. Sign in to keep your streaks and progress and pick up on any device.</p><div id="obAuth"></div><p class="note" style="text-align:center;margin-top:14px">Your files stay on this device. Only their text goes to Google to write reels.</p>`;
+  renderObAuth();
+  if(window.__ssUser&&window.__ssUser())setTimeout(()=>obAfterAuth(window.__ssUser()),0);
+ }else if(s.acct){
+  renderObAcct();
+ }else if(s.profile){
+  const pf=store.get('ss:profile',{});
+  const u=window.__ssUser?window.__ssUser():null;
+  const dn=pf.name||(u&&u.displayName)||'';
+  body.innerHTML=`<h2>About you</h2><p>This shapes how Snapstudy explains things to you. Saved on your device, backed up with your account.</p>
+   <div class="obf"><label>I am in</label><div class="obchips" id="obStage"><button type="button" class="chip2" data-s="School">School</button><button type="button" class="chip2" data-s="College">College</button><button type="button" class="chip2" data-s="Working">Working</button></div></div>
+   <div class="obf" id="obGradeWrap" hidden><label id="obGradeLabel">Class</label><div class="obchips" id="obGrade"></div></div>
+   <div class="obf"><label for="obField" id="obFieldLabel">Field or stream</label><input id="obField" maxlength="60" placeholder="e.g. Computer science, Medicine" value="${esc(pf.field||'')}"></div>
+   <div class="obf"><label for="obInst">School or college <span class="opt2">optional</span></label><input id="obInst" maxlength="80" placeholder="e.g. Narayana Junior College" value="${esc(pf.institution||'')}"></div>
+   <div class="obf"><label for="obGoal">Goal or exam <span class="opt2">optional</span></label><input id="obGoal" maxlength="80" placeholder="e.g. Semester exams, JEE, placements" value="${esc(pf.goal||'')}"></div>
+   <div class="obf"><label>My English is</label><div class="obchips" id="obLevel"><button type="button" class="chip2" data-l="Just starting">Just starting</button><button type="button" class="chip2" data-l="Comfortable">Comfortable</button><button type="button" class="chip2" data-l="Fluent">Fluent</button></div></div>
+   <div class="obf"><label>I can study daily for</label><div class="obchips" id="obMin"><button type="button" class="chip2" data-m="15 min">15 min</button><button type="button" class="chip2" data-m="30 min">30 min</button><button type="button" class="chip2" data-m="1 hour">1 hour</button><button type="button" class="chip2" data-m="2+ hours">2+ hours</button></div></div>
+   <div class="oberr" id="obErr" aria-live="polite"></div>`;
+  const gradeWrap=$('#obGradeWrap'),gradeBox=$('#obGrade'),stageBox=$('#obStage');
+  const paintGrade=()=>{
+   const st=(stageBox.querySelector('.chip2.on')||{}).dataset;
+   if(st&&st.s==='School'){$('#obGradeLabel').textContent='Class';gradeBox.innerHTML=Array.from({length:12},(_,i)=>`<button type="button" class="chip2" data-g="Class ${i+1}">${i+1}</button>`).join('');gradeWrap.hidden=false}
+   else if(st&&st.s==='College'){$('#obGradeLabel').textContent='Year of degree';gradeBox.innerHTML=['1st year','2nd year','3rd year','4th year'].map(y=>`<button type="button" class="chip2" data-g="${y}">${y}</button>`).join('');gradeWrap.hidden=false}
+   else{gradeBox.innerHTML='';gradeWrap.hidden=true}
+   gradeBox.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const was=b.classList.contains('on');gradeBox.querySelectorAll('.chip2').forEach(x=>x.classList.remove('on'));if(!was)b.classList.add('on')});
   };
+  stageBox.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{stageBox.querySelectorAll('.chip2').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#obFieldLabel').textContent=b.dataset.s==='Working'?'What do you work on?':'Field or stream';paintGrade()});
+  const oneTap=id=>{const bx=$(id);bx.querySelectorAll('.chip2').forEach(b=>b.onclick=()=>{const was=b.classList.contains('on');bx.querySelectorAll('.chip2').forEach(x=>x.classList.remove('on'));if(!was)b.classList.add('on')})};
+  oneTap('#obLevel');oneTap('#obMin');
+  if(pf.stage){const b=stageBox.querySelector(`[data-s="${pf.stage}"]`);if(b){b.classList.add('on');paintGrade();if(pf.classYear){const g=gradeBox.querySelector(`[data-g="${pf.classYear}"]`);if(g)g.classList.add('on')}}}
+  if(pf.level){const b=$('#obLevel').querySelector(`[data-l="${pf.level}"]`);if(b)b.classList.add('on')}
+  if(pf.minutes){const b=$('#obMin').querySelector(`[data-m="${pf.minutes}"]`);if(b)b.classList.add('on')}
+  obWireSuggests();obClearErrOnEdit(body);
+ }else{
+  body.innerHTML=`${s.art}<h2>${esc(s.t)}</h2><p>${esc(s.p)}</p>`;
+ }
+ body.classList.remove('obpage','back');void body.offsetWidth;body.classList.add('obpage');if(back)body.classList.add('back');
+ $('#obDots').innerHTML=OB.map((_,i)=>`<i class="${i===obi?'on':''}"></i>`).join('');
+ $('#obNext').textContent=obi===OB.length-1?'Get started':'Next';
+ $('#onboard').dataset.step=s.auth?'auth':(s.acct?'acct':'about');
 }
+function obValidateProfile(){
+ const name=(store.get('ss:profile',{}).name||'').trim();
+ const st=(document.querySelector('#obStage .chip2.on')||{}).dataset;
+ const g=(document.querySelector('#obGrade .chip2.on')||{}).dataset;
+ const field=(($('#obField')||{}).value||'').trim();
+ const lvl=(document.querySelector('#obLevel .chip2.on')||{}).dataset;
+ const min=(document.querySelector('#obMin .chip2.on')||{}).dataset;
+ if(name.length<2)return 'Add your name (at least 2 letters).';
+ if(!st||!st.s)return 'Pick School, College or Working.';
+ if(st.s!=='Working'&&(!g||!g.g))return st.s==='School'?'Pick your class.':'Pick your year of degree.';
+ if(field.length<2)return st.s==='Working'?'Add what you work on.':'Add your field or stream.';
+ if(!lvl||!lvl.l)return 'Pick your English comfort level.';
+ if(!min||!min.m)return 'Pick your daily study time.';
+ return '';
+}
+/* ---- searchable pick-lists (institutions + fields) ---- */
+const FIELD_LIST=['Computer science','Information technology','Artificial intelligence','Data science','Electronics and communication','Electrical engineering','Mechanical engineering','Civil engineering','Chemical engineering','Biotechnology','Medicine (MBBS)','Dentistry (BDS)','Nursing','Pharmacy','Physiotherapy','Ayurveda (BAMS)','Homeopathy (BHMS)','Commerce','Accounting and finance','Business administration (BBA/MBA)','Economics','Law','Physics','Chemistry','Mathematics','Statistics','Biology','Zoology','Botany','Microbiology','Biochemistry','Psychology','Sociology','Political science','History','Geography','English literature','Hindi literature','Journalism and mass communication','Design','Architecture','Fine arts','Music','Physical education','Hotel management','Fashion design','Agriculture','Veterinary science','Forensic science','Environmental science','Geology','Astronomy','Aerospace engineering','Automobile engineering','Robotics','Mechatronics','Marine engineering','Mining engineering','Textile engineering','Food technology','Nanotechnology','Quantum computing','Cyber security','Game design','Animation','Chartered accountancy (CA)','Company secretary (CS)','Teaching (B.Ed)','Social work','Public administration','Philosophy','Linguistics','Anthropology','Archaeology','Library science','Sports science','Film and television','Photography','Culinary arts','MPC (Maths, Physics, Chemistry)','BiPC (Biology, Physics, Chemistry)','MEC (Maths, Economics, Commerce)','CEC (Civics, Economics, Commerce)','HEC (History, Economics, Civics)','Arts / Humanities','Science','General'];
+const SCHOOL_LIST=['Kendriya Vidyalaya','Jawahar Navodaya Vidyalaya','Delhi Public School (DPS)','DAV Public School','Narayana School','Sri Chaitanya School','Chaitanya Techno School','Ryan International School','Bharatiya Vidya Bhavan','St. Mary\'s School','St. Xavier\'s School','Little Flower School','Montfort School','Don Bosco School','Oakridge International School','Chirec International School','Meridian School','Gitanjali School','Hyderabad Public School','FIITJEE World School','Vidyamandir School','Army Public School','Air Force School','Bal Bharati Public School','Amity International School','Lotus Valley International','Sanskriti School','Modern School','Vasant Valley School','Springdales School','CBSE school','ICSE school','State board school','IB school','Homeschool'];
+let INST_LIST=null,instLoading=null;
+function loadInstitutions(){
+ if(INST_LIST)return Promise.resolve(INST_LIST);
+ if(instLoading)return instLoading;
+ instLoading=fetch('data/institutions.json').then(r=>r.json()).then(a=>{INST_LIST=a.concat(SCHOOL_LIST);return INST_LIST}).catch(()=>{INST_LIST=SCHOOL_LIST;return INST_LIST});
+ return instLoading;
+}
+function attachSuggest(input,listFn){
+ if(!input||input.__sug)return;
+ input.__sug=true;
+ input.setAttribute('autocomplete','off');
+ const box=document.createElement('div');box.className='sugs';box.hidden=true;
+ input.parentElement.style.position='relative';
+ input.after(box);
+ let items=[];
+ const hide=()=>{box.hidden=true};
+ const pick=v=>{input.value=v;hide();input.dispatchEvent(new Event('input',{bubbles:true}))};
+ const paint=()=>{
+  const q=input.value.trim().toLowerCase();
+  if(q.length<1){hide();return}
+  const list=listFn();
+  const starts=[],has=[];
+  for(const n of list){const ln=n.toLowerCase();
+   if(ln.startsWith(q))starts.push(n);else if(ln.includes(q))has.push(n);
+   if(starts.length>=8)break}
+  items=starts.concat(has).slice(0,8);
+  if(!items.length){hide();return}
+  box.innerHTML=items.map(n=>`<button type="button" class="sug">${esc(n)}</button>`).join('');
+  box.hidden=false;
+  box.querySelectorAll('.sug').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();pick(b.textContent)}});
+ };
+ input.addEventListener('input',paint);
+ input.addEventListener('focus',()=>{if(listFn()===undefined)paint();else paint()});
+ input.addEventListener('blur',()=>setTimeout(hide,150));
+ input.addEventListener('keydown',e=>{
+  if(box.hidden)return;
+  const cur=box.querySelector('.sug.on');
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();
+   const bs=[...box.querySelectorAll('.sug')];
+   let i=bs.indexOf(cur)+(e.key==='ArrowDown'?1:-1);
+   i=(i+bs.length)%bs.length;
+   bs.forEach(b=>b.classList.remove('on'));bs[i].classList.add('on');}
+  else if(e.key==='Enter'&&cur){e.preventDefault();pick(cur.textContent)}
+  else if(e.key==='Escape')hide();
+ });
+}
+function obWireSuggests(){
+ attachSuggest($('#obField'),()=>FIELD_LIST);
+ const instInput=$('#obInst');
+ if(instInput&&!instInput.__sug){attachSuggest(instInput,()=>INST_LIST||[]);loadInstitutions()}
+}
+function obClearErrOnEdit(body){
+ const clear=()=>{const e=$('#obErr');if(e)e.textContent=''};
+ body.querySelectorAll('.chip2').forEach(b=>b.addEventListener('click',clear));
+ body.querySelectorAll('input').forEach(i=>i.addEventListener('input',clear));
+}
+function obNudge(){const b=$('#obNext');b.classList.remove('nudge');void b.offsetWidth;b.classList.add('nudge')}
+function obSaveProfile(){
+ const st=document.querySelector('#obStage .chip2.on');
+ const g=document.querySelector('#obGrade .chip2.on');
+ const pf={
+  name:(store.get('ss:profile',{}).name||'').trim(),
+  stage:st?st.dataset.s:'',
+  classYear:st&&st.dataset.s==='Working'?'Working':(g?g.dataset.g:''),
+  field:(($('#obField')||{}).value||'').trim(),
+  institution:(($('#obInst')||{}).value||'').trim(),
+  goal:(($('#obGoal')||{}).value||'').trim(),
+  level:(document.querySelector('#obLevel .chip2.on')||{dataset:{}}).dataset.l||'',
+  minutes:(document.querySelector('#obMin .chip2.on')||{dataset:{}}).dataset.m||'',
+  ts:Date.now()};
+ store.set('ss:profile',pf);
+ if(window.__ssDirty)window.__ssDirty();
+}
+let obBusy=false;
+async function obNextStep(){
+ if(obBusy)return;
+ const s=OB[obi];
+ if(s&&s.auth){
+  const u=window.__ssUser?window.__ssUser():null;
+  if(!u){obNudge();const sb=$('#obSignIn');if(sb)sb.focus();return}
+  return obAfterAuth(u);
+ }
+ if(s&&s.acct){
+  const un=(($('#obUser')||{}).value||'').trim().toLowerCase();
+  const nm=(($('#obName')||{}).value||'').trim();
+  const err=$('#obErr');
+  if(!/^[a-z0-9._]{3,20}$/.test(un)){err.textContent='Pick a username: 3-20 letters, numbers, dots or underscores.';obNudge();return}
+  if(nm.length<2){err.textContent='Add your name (at least 2 letters).';obNudge();return}
+  if(obUnState==='bad'){err.textContent='Pick a different username.';obNudge();return}
+  obBusy=true;$('#obNext').disabled=true;
+  const u=window.__ssUser();
+  const e=window.__ssCreateProfile?await window.__ssCreateProfile({username:un,displayName:nm,bio:(($('#obBio')||{}).value||''),avatarUrl:(obUsePhoto&&u&&u.photoURL)||''}):'Profiles are not available right now.';
+  obBusy=false;$('#obNext').disabled=false;
+  if(e){err.textContent=e;obNudge();return}
+  const pf=store.get('ss:profile',{});pf.name=nm;store.set('ss:profile',pf);
+  if(window.__ssDirty)window.__ssDirty();
+  if(window.__ssRenderProfile)window.__ssRenderProfile();
+  obi++;renderOb();return;
+ }
+ if(s&&s.profile){
+  const err=obValidateProfile();
+  if(err){$('#obErr').textContent=err;obNudge();return}
+  obSaveProfile();
+ }
+ if(obi<OB.length-1){obi++;renderOb()}else{store.set('ss:onboarded',1);$('#onboard').hidden=true;if(window.__ssRenderProfile)window.__ssRenderProfile()}
+}
+async function obAfterAuth(u){
+ if(obBusy||$('#onboard').hidden||!OB[obi]||!OB[obi].auth)return;
+ obBusy=true;
+ let has=null;
+ try{has=window.__ssHasProfile?await window.__ssHasProfile():null}catch(e){}
+ obBusy=false;
+ if($('#onboard').hidden||!OB[obi]||!OB[obi].auth)return;
+ if(has){
+  // returning user: wait briefly for the backup restore to mark them onboarded
+  for(let k=0;k<14&&!store.get('ss:onboarded',0);k++)await new Promise(r=>setTimeout(r,300));
+  if(store.get('ss:onboarded',0)){$('#onboard').hidden=true;return}
+  const pf=store.get('ss:profile',{});if(!pf.name&&u.displayName){pf.name=u.displayName;store.set('ss:profile',pf)}
+  obi=OB.findIndex(x=>x.profile);renderOb();return;
+ }
+ obi=OB.findIndex(x=>x.acct);renderOb();
+}
+$('#obNext').onclick=obNextStep;
+window.__ssAuthChanged=u=>{
+ if(!$('#onboard').hidden&&OB[obi]&&OB[obi].auth){renderObAuth();if(u)obAfterAuth(u);return}
+ if(!u){
+  // sign-in is mandatory: a signed-out app always returns to the sign-in step
+  const ai=OB.findIndex(s=>s.auth);
+  if(store.get('ss:onboarded',0)||$('#onboard').hidden){obi=ai;renderOb();$('#onboard').hidden=false}
+ }
+};
+let obx0=null;
+const OBE=$('#onboard');
+OBE.addEventListener('touchstart',e=>{obx0=e.touches[0].clientX},{passive:true});
+OBE.addEventListener('touchend',e=>{if(obx0==null)return;if(!(OB[obi]&&OB[obi].profile)){obx0=null;return}const dx=e.changedTouches[0].clientX-obx0;obx0=null;if(dx<-56)obNextStep();else if(dx>56&&obi>0){obi--;renderOb(true)}},{passive:true});
 
-// ---------- the one server call ----------
+/* home upload + chat wiring */
+wireFlash();
+$('#searchIn').oninput=e=>runSearch(e.target.value);
+$('#searchIn').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+$('#fileIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const ok=await ssDialog('Your file text is sent to Google (Gemma) to make reels. Don\'t upload private or sensitive documents.',[{t:'Continue',v:1},{t:'Cancel',v:0,alt:1}]);if(ok)handleFile(f)};
+$('#askGo').onclick=()=>askChat();
+$('#askIn').onkeydown=e=>{if(e.key==='Enter')askChat()};
 
-async function callApi(payload) {
-  let response;
-  try {
-    response = await fetch('/api/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  } catch (error) {
-    throw new UiError('Could not reach the server.', 'Check your connection and try again.');
+/* ---------- boot ---------- */
+(async()=>{
+ $('#homeBrand').innerHTML=brandHTML();$('#mkBrand').innerHTML=brandHTML();
+ syncSeg();updateSpd();netState();renderStreak();renderReports();
+ $('#courseArea').innerHTML='<div class="card"><div class="skrow"><span class="skn"></span><span class="skt"></span></div><div class="skrow"><span class="skn"></span><span class="skt"></span></div><div class="skrow"><span class="skn"></span><span class="skt"></span></div></div>';
+ try{
+  const r=await fetch('data/course-c.json');
+  if(!r.ok)throw new Error('load');
+  COURSE=await r.json();
+  renderHomeTab();renderChat();buildSearch();renderTags();
+ }catch(e){
+  $('#courseArea').innerHTML='<div class="card"><p>Could not load the course. Check your connection and try again.</p><button class="btn g" id="retry">Retry</button></div>';
+  const b=$('#retry');if(b)b.onclick=()=>location.reload();
+ }
+ show('main');setTab('home');
+ navStack.push({kind:'root'});try{history.pushState({ss:1},'')}catch(e){}
+ if(!store.get('ss:onboarded',0)&&COURSE){obi=0;renderOb();$('#onboard').hidden=false}
+ window.__ssRerender=()=>{try{renderHomeTab();renderChat();buildSearch();renderTags();renderStreak();renderReports();syncSeg();updateSpd()}catch(e){}};
+ if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if(navigator.serviceWorker.controller){
+   let reloading=false;
+   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading)return;reloading=true;location.reload()});
   }
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new UiError(data.message || 'That did not work.', data.next || 'Try again.');
-  }
-  return data;
-}
-
-// ---------- step 1: pick, then read the page ----------
-
-async function onFile(event) {
-  const file = event.target.files && event.target.files[0];
-  if (!file) return;
-  setError(null);
-  try {
-    state.image = await prepareImage(file);
-    el('preview-img').src = state.image.previewUrl;
-    el('preview').hidden = false;
-    el('drop').hidden = true;
-    el('read').hidden = false;
-    el('choose-again').hidden = false;
-    el('reset-pick').hidden = false;
-  } catch (error) {
-    setError(error.message, error.next);
-  }
-}
-
-async function readPage() {
-  if (!state.image || state.busy) return;
-  setError(null);
-  setBusy(true);
-  try {
-    const data = await callApi({
-      mode: 'extract',
-      imageBase64: state.image.base64,
-      mimeType: state.image.mimeType,
-    });
-    state.text = data.text || '';
-    el('text').value = state.text;
-    setBanner(Boolean(data.mock));
-    setBusy(false);
-    showScreen('edit');
-  } catch (error) {
-    setBusy(false);
-    setError(error.message, error.next);
-  }
-}
-
-// ---------- step 2: generate the reel ----------
-
-async function generate() {
-  if (state.busy) return;
-  state.text = el('text').value;
-  if (state.text.trim().length < 20) {
-    setError('There is not enough text to make a reel.', 'Add a line or two of the page, then tap Generate.');
-    return;
-  }
-  setError(null);
-  setBusy(true, 'Making the reel...');
-  try {
-    const data = await callApi({ mode: 'reel', text: state.text });
-    state.reel = data.reel;
-    state.cardIndex = 0;
-    state.answer = null;
-    setBanner(Boolean(data.mock));
-    setBusy(false);
-    renderCards();
-    showScreen('reel');
-  } catch (error) {
-    setBusy(false);
-    setError(error.message, error.next);
-  }
-}
-
-// ---------- step 3: cards ----------
-
-function renderCards() {
-  const cards = state.reel.cards;
-  const card = cards[state.cardIndex];
-  el('card-eyebrow').textContent = state.reel.title + ' · ' + (state.cardIndex + 1) + ' of ' + cards.length;
-  el('card-title').textContent = card.title || '';
-  el('card-title').hidden = !card.title;
-  el('card-caption').textContent = card.caption;
-
-  el('dots').textContent = '';
-  cards.forEach((item, index) => {
-    const dot = document.createElement('span');
-    dot.className = index === state.cardIndex ? 'dot active' : 'dot';
-    el('dots').appendChild(dot);
-  });
-
-  el('prev').disabled = state.cardIndex === 0;
-  el('next').textContent = state.cardIndex === cards.length - 1 ? 'Quiz' : 'Next';
-}
-
-function nextCard() {
-  const cards = state.reel.cards;
-  if (state.cardIndex < cards.length - 1) {
-    state.cardIndex += 1;
-    renderCards();
-  } else {
-    showQuiz();
-  }
-}
-
-function prevCard() {
-  if (state.cardIndex > 0) {
-    state.cardIndex -= 1;
-    renderCards();
-  }
-}
-
-// ---------- step 4: the quiz ----------
-
-function showQuiz() {
-  const question = state.reel.quiz[0];
-  state.answer = null;
-
-  el('question').textContent = question.question;
-  el('verdict').hidden = true;
-  el('explanation').hidden = true;
-  el('score').hidden = true;
-  el('back-cards').hidden = true;
-
-  el('options').textContent = '';
-  question.options.forEach((option, index) => {
-    const button = document.createElement('button');
-    button.className = 'option';
-    button.type = 'button';
-    button.textContent = option;
-    button.addEventListener('click', () => answerQuestion(index));
-    el('options').appendChild(button);
-  });
-
-  showScreen('quiz');
-}
-
-function answerQuestion(index) {
-  if (state.answer !== null) return;
-  state.answer = index;
-
-  const question = state.reel.quiz[0];
-  const correct = index === question.answerIndex;
-  const buttons = Array.from(el('options').querySelectorAll('.option'));
-
-  buttons.forEach((button, buttonIndex) => {
-    button.disabled = true;
-    if (buttonIndex === question.answerIndex) button.classList.add('correct');
-    if (buttonIndex === index && !correct) button.classList.add('wrong');
-  });
-
-  el('verdict').hidden = false;
-  el('verdict').textContent = correct ? 'Right.' : 'Not quite.';
-  el('verdict').className = correct ? 'verdict right' : 'verdict wrong';
-
-  el('explanation').hidden = false;
-  el('explanation').textContent = question.explanation;
-
-  el('score').hidden = false;
-  el('score').textContent = 'Score: ' + (correct ? 1 : 0) + ' / ' + state.reel.quiz.length;
-
-  el('back-cards').hidden = false;
-}
-
-// ---------- reset ----------
-
-function reset() {
-  state.image = null;
-  state.text = '';
-  state.reel = null;
-  state.cardIndex = 0;
-  state.answer = null;
-
-  el('file').value = '';
-  el('preview-img').removeAttribute('src');
-  el('preview').hidden = true;
-  el('drop').hidden = false;
-  el('read').hidden = true;
-  el('choose-again').hidden = true;
-  el('reset-pick').hidden = true;
-  el('text').value = '';
-
-  setError(null);
-  setBanner(false);
-  setBusy(false);
-  showScreen('pick');
-}
-
-// ---------- wiring ----------
-
-el('file').addEventListener('change', onFile);
-el('read').addEventListener('click', readPage);
-el('choose-again').addEventListener('click', () => el('file').click());
-el('reset-pick').addEventListener('click', reset);
-el('generate').addEventListener('click', generate);
-el('back-image').addEventListener('click', () => showScreen('pick'));
-el('text').addEventListener('input', () => {
-  state.text = el('text').value;
-  el('generate').disabled = state.busy || state.text.trim().length < 20;
-});
-el('prev').addEventListener('click', prevCard);
-el('next').addEventListener('click', nextCard);
-el('back-cards').addEventListener('click', () => {
-  showScreen('reel');
-  renderCards();
-});
-el('reset-quiz').addEventListener('click', reset);
-
-// Tap or swipe the deck. A swipe must not also count as a tap.
-let touchStartX = null;
-let swiped = false;
-
-el('deck').addEventListener('touchstart', (event) => {
-  touchStartX = event.touches[0].clientX;
-  swiped = false;
-});
-
-el('deck').addEventListener('touchend', (event) => {
-  if (touchStartX === null) return;
-  const delta = event.changedTouches[0].clientX - touchStartX;
-  touchStartX = null;
-  if (delta < -40) {
-    swiped = true;
-    nextCard();
-  } else if (delta > 40) {
-    swiped = true;
-    prevCard();
-  }
-});
-
-el('deck').addEventListener('click', () => {
-  if (swiped) {
-    swiped = false;
-    return;
-  }
-  nextCard();
-});
-
-setBusy(false);
-showScreen('pick');
+ }
+})();

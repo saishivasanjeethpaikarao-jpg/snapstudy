@@ -513,18 +513,277 @@ const FIXTURE_REEL: Reel = {
   ],
 };
 
+// ---------- the Snapstudy app's shape ----------
+//
+// The real app (the one that has been running at snapstudy.*.workers.dev) posts
+// { text, name } for a file's text or { topic } for a typed topic, with no mode
+// field, and expects cards that each carry a spoken script and one small visual,
+// plus quiz questions. Same Gemma call, different envelope.
+
+type AppCard = { title: string; script: string; vis?: Record<string, unknown> };
+type AppQuiz = { question: string; options: string[]; answer: number; explain: string };
+type AppReel = { cards: AppCard[]; quiz: AppQuiz[] };
+
+const VIS_TYPES = ['list', 'process', 'comparison', 'formula', 'code', 'keyword', 'timeline', 'equation'];
+
+function cleanList(value: unknown, max: number, itemMax: number): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => cleanString(item, itemMax))
+    .filter(Boolean)
+    .slice(0, max);
+}
+
+// Only the visual shapes the app's renderer knows how to draw survive this.
+function sanitizeVis(raw: unknown): Record<string, unknown> | null {
+  const vis = asRecord(raw);
+  if (!vis) return null;
+  const type = cleanString(vis.type, 20).toLowerCase();
+  if (VIS_TYPES.indexOf(type) === -1) return null;
+
+  if (type === 'list' || type === 'process') {
+    const items = cleanList(vis.items, 5, 80);
+    return items.length >= 2 ? { type, items } : null;
+  }
+  if (type === 'comparison') {
+    const left = cleanList(vis.left, 4, 70);
+    const right = cleanList(vis.right, 4, 70);
+    if (!left.length || !right.length) return null;
+    return { type, a: cleanString(vis.a, 24), b: cleanString(vis.b, 24), left, right };
+  }
+  if (type === 'formula') {
+    const formula = cleanString(vis.formula, 120);
+    return formula ? { type, formula, note: cleanString(vis.note, 90) } : null;
+  }
+  if (type === 'code') {
+    const code = Array.isArray(vis.code)
+      ? vis.code.map((line) => (typeof line === 'string' ? line.slice(0, 80) : '')).slice(0, 7)
+      : [];
+    return code.some((line) => line.trim()) ? { type, code } : null;
+  }
+  if (type === 'keyword') {
+    const keyword = cleanString(vis.keyword, 60);
+    return keyword ? { type, keyword } : null;
+  }
+  if (type === 'timeline') {
+    const events = (Array.isArray(vis.events) ? vis.events : [])
+      .map((entry) => asRecord(entry))
+      .filter((entry): entry is Record<string, unknown> => !!entry)
+      .map((entry) => ({ when: cleanString(entry.when, 24), what: cleanString(entry.what, 90) }))
+      .filter((entry) => !!entry.what)
+      .slice(0, 5);
+    return events.length >= 2 ? { type, events } : null;
+  }
+  const steps = cleanList(vis.steps, 5, 90);
+  return steps.length ? { type, steps, note: cleanString(vis.note, 90) } : null;
+}
+
+function legacyAnswerIndex(item: Record<string, unknown>, options: string[]): number {
+  const raw = item.answer !== undefined ? item.answer : item.answerIndex;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const n = Math.trunc(raw);
+    if (n >= 0 && n < options.length) return n;
+    if (n === options.length) return n - 1; // a 1-based answer slipping through
+    return -1;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (n >= 0 && n < options.length) return n;
+      if (n === options.length) return n - 1;
+      return -1;
+    }
+    return options.findIndex((option) => option.toLowerCase() === trimmed.toLowerCase());
+  }
+  return -1;
+}
+
+function validateAppReel(raw: unknown): { ok: true; value: AppReel } | { ok: false; problems: string[] } {
+  const record = asRecord(raw);
+  if (!record) return { ok: false, problems: ['not an object'] };
+
+  const problems: string[] = [];
+  const cards: AppCard[] = [];
+  for (const entry of Array.isArray(record.cards) ? record.cards : []) {
+    const card = asRecord(entry);
+    if (!card) continue;
+    const title = cleanString(card.title, 70);
+    const script = cleanString(card.script !== undefined ? card.script : card.caption, 320);
+    if (!title || !script) continue;
+    const built: AppCard = { title, script };
+    const vis = sanitizeVis(card.vis);
+    if (vis) built.vis = vis;
+    cards.push(built);
+    if (cards.length >= 8) break;
+  }
+  if (cards.length < 3) problems.push('needs at least 3 usable cards, got ' + cards.length);
+
+  const quiz: AppQuiz[] = [];
+  for (const entry of Array.isArray(record.quiz) ? record.quiz : []) {
+    const item = asRecord(entry);
+    if (!item) continue;
+    const question = cleanString(item.question, 200);
+    const options = (Array.isArray(item.options) ? item.options : [])
+      .map((option) => cleanString(option, 100))
+      .filter(Boolean)
+      .slice(0, 4);
+    const answer = legacyAnswerIndex(item, options);
+    if (!question || options.length < 2 || answer < 0) continue;
+    quiz.push({ question, options, answer, explain: cleanString(item.explain, 200) });
+    if (quiz.length >= 5) break;
+  }
+  if (!quiz.length) problems.push('needs at least one quiz question with a valid answer');
+
+  if (problems.length) return { ok: false, problems };
+  return { ok: true, value: { cards, quiz } };
+}
+
+function appInstruction(kind: 'text' | 'topic', source: string): string {
+  const head =
+    kind === 'text'
+      ? 'You turn study material into reels for a study app. The material below is the only source of facts.'
+      : 'You turn a topic into teaching reels for a study app. Teach the basics of the topic accurately.';
+
+  return [
+    head,
+    'Return JSON only, in exactly this shape:',
+    '{"cards":[{"title":"3-6 word heading","script":"2-3 short spoken sentences, max 280 characters","vis":{"type":"list","items":["short point","short point","short point"]}}],"quiz":[{"question":"one question","options":["a","b","c","d"],"answer":0,"explain":"one sentence"}]}',
+    'Rules:',
+    '- exactly 5 cards.',
+    '- Each card teaches one idea and is understood when heard, not read.',
+    '- Plain simple English. No markdown, no emoji, no numbering inside the text.',
+    '- Every card needs a vis object. Use the type that fits the idea:',
+    '  {"type":"list","items":[3-5 short points]}',
+    '  {"type":"process","items":[3-5 steps in order]}',
+    '  {"type":"comparison","a":"left label","b":"right label","left":[1-3 points],"right":[1-3 points]}',
+    '  {"type":"formula","formula":"short formula","note":"what it means"}',
+    '  {"type":"code","code":["line 1","line 2","line 3"]}',
+    '  {"type":"keyword","keyword":"one key term"}',
+    '  {"type":"timeline","events":[{"when":"1972","what":"what happened"}]}',
+    '  {"type":"equation","steps":["step 1","step 2"],"note":"optional"}',
+    '- 3 quiz questions, exactly 4 options each. "answer" is the 0-based index of the correct option.',
+    '- "explain" says why the answer is right, in one sentence.',
+    '- Facts must come from the ' + (kind === 'text' ? 'material below' : 'topic only') + '.',
+    '',
+    kind === 'text' ? 'Material:' : 'Topic:',
+    '"""',
+    source,
+    '"""',
+  ].join('\n');
+}
+
+const APP_REPAIR_INSTRUCTION =
+  'The text below was meant to be a JSON object and it is not valid JSON. ' +
+  'Return the same content as valid JSON only. No code fences, no explanation, no extra keys. ' +
+  'Shape: {"cards":[{"title":"...","script":"...","vis":{"type":"list","items":["...","..."]}}],"quiz":[{"question":"...","options":["...","...","...","..."],"answer":0,"explain":"..."}]}';
+
+const FIXTURE_APP: AppReel = {
+  cards: [
+    {
+      title: 'Plants make their own food',
+      script: 'A green leaf is a small factory. It builds its own food instead of eating.',
+      vis: { type: 'process', items: ['Sunlight in', 'Water and carbon dioxide in', 'Glucose and oxygen out'] },
+    },
+    {
+      title: 'Sunlight is trapped',
+      script: 'Chlorophyll, the green pigment inside the chloroplast, catches sunlight.',
+      vis: { type: 'keyword', keyword: 'Chlorophyll' },
+    },
+    {
+      title: 'Two things go in',
+      script: 'Water comes up from the roots, and carbon dioxide comes in through the stomata.',
+      vis: { type: 'list', items: ['Water from the roots', 'Carbon dioxide through the stomata', 'Sunlight on the leaf'] },
+    },
+    {
+      title: 'Oxygen comes out',
+      script: 'Light energy splits water apart, and the oxygen the plant does not need leaves the leaf.',
+      vis: { type: 'comparison', a: 'Goes in', b: 'Comes out', left: ['Water', 'Carbon dioxide'], right: ['Oxygen', 'Glucose'] },
+    },
+    {
+      title: 'Food is stored',
+      script: 'The plant packs the food it made into glucose, which it can use later.',
+      vis: { type: 'keyword', keyword: 'Glucose' },
+    },
+  ],
+  quiz: [
+    {
+      question: 'Where does the carbon dioxide a leaf uses come from?',
+      options: ['The roots', 'The stomata', 'The chloroplast', 'The glucose'],
+      answer: 1,
+      explain: 'Carbon dioxide enters the leaf through the stomata, the small openings on its surface.',
+    },
+  ],
+};
+
+async function appReelResponse(options: {
+  env: Env;
+  apiKey: string;
+  text: string;
+  topic: string;
+}): Promise<Response> {
+  const source = (options.text || options.topic).slice(0, 12000);
+  if (source.length < 12) {
+    return json({ error: 'bad_input', message: 'There is not enough here to make a reel.' }, 400);
+  }
+
+  if (!options.apiKey) {
+    // No key set: clearly marked demo content so the flow can still be shown.
+    return json({ mock: true, cards: FIXTURE_APP.cards, quiz: FIXTURE_APP.quiz });
+  }
+
+  try {
+    const instruction = appInstruction(options.text ? 'text' : 'topic', source);
+    const first = await askText({ env: options.env, apiKey: options.apiKey, instruction, jsonMode: true });
+    const firstRaw = textFromResponse(first);
+    const firstParsed = parseJsonLoose(firstRaw);
+    let checked = firstParsed
+      ? validateAppReel(firstParsed)
+      : ({ ok: false, problems: ['not JSON'] } as { ok: false; problems: string[] });
+
+    if (!checked.ok) {
+      const repair = await askText({
+        env: options.env,
+        apiKey: options.apiKey,
+        jsonMode: true,
+        instruction: APP_REPAIR_INSTRUCTION + '\n\nText to fix:\n' + firstRaw.slice(0, 6000),
+      });
+      const repaired = parseJsonLoose(textFromResponse(repair));
+      checked = repaired
+        ? validateAppReel(repaired)
+        : ({ ok: false, problems: ['not JSON'] } as { ok: false; problems: string[] });
+      if (!checked.ok) throw new GemmaError('unusable', 'repair failed: ' + checked.problems.join('; '));
+    }
+
+    return json(checked.value);
+  } catch (error) {
+    return failureResponse(error);
+  }
+}
+
 // ---------- the handler ----------
 
 export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
   const { request, env } = context;
 
-  let payload: { mode?: string; imageBase64?: string; mimeType?: string; text?: string } | null = null;
+  let payload: {
+    mode?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    text?: string;
+    topic?: string;
+    name?: string;
+    u?: string;
+  } | null = null;
   try {
     payload = (await request.json()) as {
       mode?: string;
       imageBase64?: string;
       mimeType?: string;
       text?: string;
+      topic?: string;
+      name?: string;
+      u?: string;
     };
   } catch (error) {
     payload = null;
@@ -532,6 +791,14 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
 
   const apiKey = (env.GEMMA_API_KEY || '').trim();
   const mode = payload && payload.mode === 'reel' ? 'reel' : 'extract';
+
+  // The Snapstudy app posts here with no mode: { text, name } for a file's text
+  // or { topic } for a typed topic, and expects cards plus quiz back.
+  const appText = String((payload && payload.text) || '').trim();
+  const appTopic = String((payload && payload.topic) || '').trim();
+  if (payload && !payload.mode && (appText || appTopic)) {
+    return appReelResponse({ env, apiKey, text: appText, topic: appTopic });
+  }
 
   if (mode === 'extract') {
     const base64 = String((payload && payload.imageBase64) || '').replace(/^data:[^,]*,/, '');

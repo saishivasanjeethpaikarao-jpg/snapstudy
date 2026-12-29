@@ -1,80 +1,243 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-    <meta name="theme-color" content="#0b0b12" />
-    <title>Page to Reels</title>
-    <link rel="stylesheet" href="/styles.css" />
-  </head>
-  <body>
-    <main class="app">
-      <header>
-        <h1>Page to Reels</h1>
-        <p class="muted">
-          A photo of a study page becomes a five-card teaching reel and one quiz question.
-        </p>
-      </header>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#f5f5f7">
+<title>Snapstudy</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Snapstudy">
+<link rel="preload" href="fonts/sora-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
 
-      <div id="banner" class="banner" hidden></div>
-      <div id="error" class="error" hidden></div>
-
-      <!-- 1. Pick an image -->
-      <section id="screen-pick" class="screen">
-        <label id="drop" class="drop">
-          <input id="file" type="file" accept="image/*" />
-          <div>Tap to choose a screenshot, a photo of a page, or a PDF page saved as an image.</div>
-        </label>
-
-        <div id="preview" class="preview" hidden>
-          <img id="preview-img" alt="The page you picked" />
+<div class="view" id="main" hidden>
+  <div class="glass" id="homeBrand"></div>
+  <div class="wrap hasnav">
+    <section class="tabpage" id="tab-home">
+      <h1>Study anything,<br>one reel at a time.</h1>
+      <p class="sub">Short, narrated study reels from your own files, any topic you ask for, or a built-in course.</p>
+      <div class="stories" id="storyRow"></div>
+      <div id="contCard"></div>
+      <div class="chips" id="homeChips"></div>
+      <div class="card smart" id="smartArea" hidden></div>
+      <div class="card" id="recapCard" hidden></div>
+      <div class="card hero" id="upCard">
+        <h3>Make reels from your file</h3>
+        <p>Turn a PDF, slides or notes into short teaching reels, with animation and quizzes. Your file is read on your phone; only its text goes to Google (free tier) to write the reels.</p>
+        <label class="btn w" style="margin-top:14px;cursor:pointer">Choose a file<input id="fileIn" type="file" accept=".pdf,.pptx,.docx,.txt,.md" hidden></label>
+        <div class="steps" id="upSteps" hidden><span data-s="1">1 Reading file</span><span data-s="2">2 Making cards</span><span data-s="3">3 Ready</span></div>
+        <div class="note">Works with text-based PDF, PPTX, DOCX, TXT and MD files. No scans or images (no OCR), no old .ppt/.doc.</div>
+        <div id="parseMsg" aria-live="polite"></div>
+      </div>
+      <div class="sec">Sample courses</div>
+      <div id="courseArea"><div class="card" id="loadCard"><p><span class="spin"></span>Loading your courses…</p></div></div>
+    </section>
+    <section class="tabpage" id="tab-chat" hidden>
+      <div class="chathead">
+        <button class="hbtn" id="chatHistBtn" aria-label="Chat history"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></svg></button>
+        <h1>Chat</h1>
+        <button class="hbtn" id="chatNewBtn" aria-label="New chat"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </div>
+      <div id="chatHistView" hidden>
+        <p class="sub" style="margin-bottom:6px">Your chats stay on this device.</p>
+        <div id="chatHistList"></div>
+      </div>
+      <div id="chatConv">
+        <div id="chatLog" aria-live="polite"></div>
+        <div class="chips" id="chatChips"></div>
+      </div>
+      <div class="chatbar">
+        <div class="composer">
+          <input id="askIn" maxlength="500" placeholder="Message" aria-label="Message">
+          <button class="sendbtn" id="askGo" aria-label="Send">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+          </button>
         </div>
-
-        <button id="read" class="btn" hidden>Read the page</button>
-        <button id="choose-again" class="btn secondary" hidden>Choose a different image</button>
-        <button id="reset-pick" class="btn secondary" hidden>Start over</button>
-      </section>
-
-      <!-- 2. Fix the read text, then generate -->
-      <section id="screen-edit" class="screen" hidden>
-        <p class="muted">
-          Check the text below. Fix anything the model read wrong, then generate the reel.
-        </p>
-        <textarea id="text" aria-label="Page text"></textarea>
-        <button id="generate" class="btn">Generate reel</button>
-        <button id="back-image" class="btn secondary">Back to the image</button>
-      </section>
-
-      <!-- 3. Cards -->
-      <section id="screen-reel" class="screen" hidden>
-        <div id="deck" class="deck">
-          <article class="card">
-            <div class="eyebrow" id="card-eyebrow"></div>
-            <h2 id="card-title"></h2>
-            <p class="caption" id="card-caption"></p>
-          </article>
-        </div>
-        <div id="dots" class="dots"></div>
-        <div class="row">
-          <button id="prev" class="btn secondary">Back</button>
-          <button id="next" class="btn">Next</button>
-        </div>
-        <p class="footnote">Tap or swipe to move through the cards.</p>
-      </section>
-
-      <!-- 4. One quiz question -->
-      <section id="screen-quiz" class="screen" hidden>
-        <p class="muted">One question on what you just read.</p>
-        <h2 id="question"></h2>
-        <div id="options" class="options"></div>
-        <p id="verdict" class="verdict" hidden></p>
-        <p id="explanation" class="muted" hidden></p>
-        <p id="score" class="score" hidden></p>
-        <button id="back-cards" class="btn" hidden>Back to the cards</button>
-        <button id="reset-quiz" class="btn secondary">Start over</button>
-      </section>
-    </main>
-
-    <script src="/app.js"></script>
-  </body>
+        <div class="note chatnote"><span id="quotaLine"></span></div>
+      </div>
+      <div id="askMsg" aria-live="polite"></div>
+    </section>
+    <section class="tabpage" id="tab-library" hidden>
+      <h1>My reels</h1>
+      <p class="sub">Reels made from your files and topics. They stay on this device.</p>
+      <div class="sbox"><input id="searchIn" placeholder="Search reels and topics" aria-label="Search reels and topics" maxlength="80"></div>
+      <div id="sres"></div>
+      <div class="card" id="libList"></div>
+    </section>
+    <section class="tabpage" id="tab-profile" hidden>
+      <h1>Profile</h1>
+      <div id="acctTop"></div>
+      <div class="card" id="pfCard" hidden></div>
+      <div class="card">
+        <h3>Settings</h3>
+        <div class="setrow" id="setEmailRow" hidden><span>Account</span><span class="setval" id="setEmail"></span></div>
+        <div class="setrow" id="setBackupRow" hidden><span>Backup</span><span class="setval" id="ssSyncStatus">Not backed up</span></div>
+        <div class="setrow"><span>Narration voice</span><span class="seg" id="segVoice"><button data-v="en">Heart</button><button data-v="mi">Michael</button></span></div>
+        <div class="setrow"><span>Playback speed</span><span class="seg" id="segSpeed"><button data-v="0.75">0.75&times;</button><button data-v="1">1&times;</button><button data-v="1.25">1.25&times;</button></span></div>
+        <p class="note">Voice applies to the built-in courses. Reels you make use your phone's built-in speech.</p>
+      </div>
+      <div class="card">
+        <h3>My reports</h3>
+        <p>Mistakes you flag stay on this device.</p>
+        <div id="repList"></div>
+      </div>
+      <div class="card">
+        <h3>Delete my data</h3>
+        <p>Removes all progress, saved reels and settings from this device.</p>
+        <button class="btn g" id="wipe" style="color:#ff3b30;margin-top:8px">Delete everything on this device</button>
+      </div>
+      <div id="acctActions"></div>
+      <div class="foot">Snapstudy &middot; voices by Kokoro TTS (Apache-2.0) &middot; pdf.js (Apache-2.0) &middot; mammoth (BSD-2-Clause) &middot; JSZip (MIT)<br>Built-in course demos replay real gcc output recorded beforehand; the app is not a live compiler.</div>
+    </section>
+  </div>
+  <nav id="tabbar" aria-label="Sections">
+    <button data-tab="home" aria-label="Home"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7"/><path d="M6.5 9.5V19a1 1 0 0 0 1 1H11v-5h2v5h3.5a1 1 0 0 0 1-1V9.5"/></svg>Home</button>
+    <button id="reelsBtn" aria-label="Reels"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M10.2 9.4v5.2l4.6-2.6Z"/></svg>Reels</button>
+    <button data-tab="chat" aria-label="Ask for reels"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-11.7 7.1L4 20l1.5-4A8 8 0 1 1 20 11.5Z"/><path d="M12 8.5v6M9 11.5h6"/></svg>Chat</button>
+    <button data-tab="library" aria-label="My reels"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="7" width="12.5" height="13" rx="2.5"/><path d="M8.5 7V5.5A2.5 2.5 0 0 1 11 3h6a2.5 2.5 0 0 1 2.5 2.5V15a2.5 2.5 0 0 1-2 2.45"/></svg>Library</button>
+    <button data-tab="profile" aria-label="Profile"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.2" r="3.6"/><path d="M5.5 20c1.1-3.5 3.9-5.3 6.5-5.3s5.4 1.8 6.5 5.3"/></svg>Profile</button>
+  </nav>
+</div>
+<div class="view" id="maker" hidden>
+  <div class="glass" id="mkBrand"></div>
+  <div class="wrap">
+    <h1 style="font-size:26px" id="makerName">Your reels</h1>
+    <p class="sub">Edit any card, remove the ones you don't want, then start.</p>
+    <div id="mkList"></div>
+    <button class="btn g" id="mkAdd">+ Add a card</button>
+    <div class="bar2">
+      <button class="btn g" id="mkBack">Back</button>
+      <button class="btn" id="mkStart" style="flex:1">Start studying</button>
+    </div>
+  </div>
+</div>
+<div class="view" id="reader" hidden>
+  <div id="top">
+    <div id="meta">
+      <button id="bk" title="Back" aria-label="Back">&lsaquo;</button>
+      <button class="t" id="chTitle" aria-label="Chapter list"></button>
+      <button id="cnt" aria-label="Jump to a reel"></button>
+      <span id="streakp" hidden></span>
+      <button id="spd" aria-label="Playback speed">1&times;</button>
+      <button id="vkb" aria-label="Switch voice">Heart</button>
+      <button id="snd" aria-label="Voice on or off">Voice off</button>
+    </div>
+  </div>
+  <div id="feed"></div>
+  <div id="rprog" role="slider" aria-label="Reel progress - drag to scrub"><i></i></div>
+</div>
+<div class="view" id="flash" hidden>
+  <div id="ftop">
+    <div id="meta">
+      <button id="fbk" title="Back" aria-label="Back">&lsaquo;</button>
+      <span class="t">Flashcards</span>
+      <span id="fcnt"></span>
+    </div>
+  </div>
+  <div id="fstg">
+    <button class="fcard" id="fcard" aria-label="Flashcard, tap to flip">
+      <span class="fk" id="fk">Question</span>
+      <span class="fq" id="fq"></span>
+      <span class="fa" id="fa" hidden></span>
+      <span class="fhint" id="fhint">Tap to see the answer</span>
+    </button>
+    <div class="fbtns" id="fbtns" hidden>
+      <button class="btn g" id="fmiss">Missed it</button>
+      <button class="btn" id="fknew" style="flex:1">Knew it</button>
+    </div>
+    <div class="fdone" id="fdone" hidden>
+      <h2 id="fdh"></h2>
+      <p id="fdp"></p>
+      <button class="btn" id="fdback" style="width:100%">Back home</button>
+    </div>
+  </div>
+</div>
+<div class="view" id="people" hidden>
+  <div class="wrap">
+    <div class="chathead">
+      <button class="hbtn" id="pplBack" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+      <h1>Find people</h1>
+      <span class="hbtn" aria-hidden="true"></span>
+    </div>
+    <div class="sbox"><input id="pplIn" placeholder="Search name or username" aria-label="Search name or username" maxlength="30" autocapitalize="none" autocomplete="off"></div>
+    <div id="pplRes"></div>
+  </div>
+</div>
+<div class="view" id="userPage" hidden>
+  <div class="wrap">
+    <div class="chathead">
+      <button class="hbtn" id="upBack" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+      <h1 id="upTitle">Profile</h1>
+      <span class="hbtn" aria-hidden="true"></span>
+    </div>
+    <div id="upBody"></div>
+  </div>
+</div>
+<div id="offbadge" hidden>Offline &middot; showing saved reels</div>
+<div id="toast" hidden></div>
+<div id="mflash" aria-hidden="true"></div>
+<div class="sheet" id="userSheet" hidden>
+  <div class="sheetin" role="dialog" aria-label="Profile">
+    <div class="shhead"><b>Profile</b><button class="shx" data-close aria-label="Close">&times;</button></div>
+    <div id="userSheetBody"></div>
+  </div>
+</div>
+<div class="sheet" id="comSheet" hidden>
+  <div class="sheetin" role="dialog" aria-label="Comments">
+    <div class="shgrab" aria-hidden="true"></div>
+    <div class="shhead"><b>Comments</b><button class="shx" data-close aria-label="Close">&times;</button></div>
+    <div id="comList"></div>
+    <div class="comrow"><input id="comIn" type="text" maxlength="200" placeholder="Add a comment..." aria-label="Add a comment"><button class="btn" id="comSend">Post</button></div>
+  </div>
+</div>
+<div class="sheet" id="shareSheet" hidden>
+  <div class="sheetin" role="dialog" aria-label="Send to a friend">
+    <div class="shgrab" aria-hidden="true"></div>
+    <div class="shhead"><b>Send to a friend</b><button class="shx" id="shareX" aria-label="Close">&times;</button></div>
+    <div class="note" id="shareWhat" style="margin-bottom:8px"></div>
+    <div class="sbox"><input id="shIn" type="text" maxlength="40" placeholder="Search by name or username" aria-label="Search people"></div>
+    <div id="shRes"></div>
+  </div>
+</div>
+<div class="sheet" id="chSheet" hidden>
+  <div class="sheetin" role="dialog" aria-label="Chapters">
+    <div class="shhead"><b>Chapters</b><button class="shx" data-close aria-label="Close">&times;</button></div>
+    <div id="chSheetList"></div>
+  </div>
+</div>
+<div class="sheet" id="reelSheet" hidden>
+  <div class="sheetin" role="dialog" aria-label="Reels in this chapter">
+    <div class="shhead"><b>Reels</b><button class="shx" data-close aria-label="Close">&times;</button></div>
+    <div id="reelSheetList"></div>
+  </div>
+</div>
+<div class="sheet" id="repSheet" hidden>
+  <div class="sheetin" role="dialog" aria-label="Report a mistake">
+    <div class="shhead"><b>Report a mistake</b><button class="shx" data-close aria-label="Close">&times;</button></div>
+    <div class="note" id="repReel"></div>
+    <div id="repReasons"></div>
+    <textarea id="repNote" rows="3" maxlength="300" placeholder="Anything else? (optional)" aria-label="Extra detail"></textarea>
+    <button class="btn" id="repSend" style="width:100%;margin-top:10px">Save report</button>
+    <div id="repMsg" aria-live="polite"></div>
+  </div>
+</div>
+<div id="onboard" hidden>
+  <div id="obBody" role="main" aria-label="Welcome to Snapstudy"></div>
+  <div class="obfoot">
+    <div class="obdots" id="obDots"></div>
+    <button class="btn" id="obNext">Next</button>
+  </div>
+</div>
+<script src="scene.js"></script>
+<script src="app.js"></script>
+<script type="module" src="sync.js"></script>
+</body>
 </html>

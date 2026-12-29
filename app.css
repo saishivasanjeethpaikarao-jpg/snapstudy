@@ -731,3 +731,7 @@ button.chip2:active{transform:scale(.97)}
 .reel[data-style] .vdg .dgn.bad rect{stroke:rgba(255,255,255,.35);stroke-dasharray:5 5}
 .reel[data-style] .vdg .dgn.bad text{fill:rgba(255,255,255,.72)}
 .reel[data-style] .vdgcmp{max-width:330px}
+
+/* a card drawn with the board's own scene art */
+.reel[data-style] .stage .vboard{width:100%;max-width:336px;margin:0 auto}
+.reel[data-style] .stage .vboard svg{width:100%;height:auto;display:block}

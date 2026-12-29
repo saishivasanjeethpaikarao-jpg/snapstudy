@@ -1660,6 +1660,19 @@
     mountHomeEntry();
   }
 
+  // Let the reel reader draw a card with the same hand-drawn scenes the board
+  // uses. Returns '' when no scene fits, so the card keeps its own fallback.
+  window.__ssBoardDiagram = function (heading, say) {
+    try {
+      state.usedDiagrams = {};
+      var svg = buildStepDiagram({ heading: heading || '', board: '', say: say || '', visual: {} }, 0);
+      var used = Object.keys(state.usedDiagrams).length > 0;
+      return used && svg ? svg.outerHTML : '';
+    } catch (e) {
+      return '';
+    }
+  };
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {

@@ -442,7 +442,7 @@
       var cx = COL_LEFT_X;
       checkEl.style.left = cx + 'px';
       checkEl.style.top = cy + 'px';
-      checkPos = { x: cx, y: cy, w: 360, h: checkEl.offsetHeight || 320 };
+      checkPos = { x: cx, y: cy, w: 340, h: checkEl.offsetHeight || 320 };
     }
 
     var cheatEl = document.getElementById('exCheatSheet');
@@ -547,12 +547,12 @@
   }
 
   function getViewportInsets() {
-    var topInset = 72;
-    var bottomInset = 148;
+    var topInset = 76;
+    var bottomInset = 156;
     var hud = state.stageEl ? state.stageEl.querySelector('.ex-hud-stack') : null;
-    if (hud && hud.offsetHeight) topInset = Math.max(topInset, hud.offsetHeight + 22);
+    if (hud && hud.offsetHeight) topInset = Math.max(topInset, hud.offsetHeight + 24);
     if (state.dockEl && state.dockEl.offsetHeight) {
-      bottomInset = Math.max(bottomInset, state.dockEl.offsetHeight + 20);
+      bottomInset = Math.max(bottomInset, state.dockEl.offsetHeight + 34);
     }
     return { top: topInset, bottom: bottomInset };
   }
@@ -1210,16 +1210,19 @@
       state.playing = false;
       state.showCheck = true;
       renderWorld();
-      var checkEl = document.getElementById('exCheckNode');
-      if (checkEl) {
-        focusBox({
-          x: parseInt(checkEl.style.left || '240', 10) || 240,
-          y: parseInt(checkEl.style.top || '900', 10) || 900,
-          w: 360,
-          h: checkEl.offsetHeight || 320,
-        });
-      }
       updateDock(false, 'Your turn!', state.explanation.check.question);
+      requestAnimationFrame(function () {
+        reflowBoardLayout();
+        var checkEl = document.getElementById('exCheckNode');
+        if (checkEl) {
+          focusBox({
+            x: parseInt(checkEl.style.left || '48', 10) || 48,
+            y: parseInt(checkEl.style.top || '900', 10) || 900,
+            w: 340,
+            h: checkEl.offsetHeight || 320,
+          });
+        }
+      });
     }
   }
 
@@ -1650,7 +1653,7 @@
     }
 
     if (state.showCheck && exp.check) {
-      var checkNode = el('div', { id: 'exCheckNode', class: 'ex-node', style: 'width:360px' }, [
+      var checkNode = el('div', { id: 'exCheckNode', class: 'ex-node', style: 'width:340px' }, [
         el('span', { class: 'ex-wb-step-tag', text: 'Quick check' }),
         el('h3', { class: 'ex-step-heading', text: exp.check.question }),
       ]);
@@ -2041,7 +2044,9 @@
     stopSpeech();
     clearBeatTimers();
     if (state.abortCtrl) state.abortCtrl.abort();
+    state.nudgeOpen = false;
     state.open = false;
+    if (state.viewEl) state.viewEl.hidden = true;
     render();
   }
 

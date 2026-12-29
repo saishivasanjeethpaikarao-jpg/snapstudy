@@ -31,6 +31,7 @@
     errorTitle: '',
     errorNext: '',
     reelByStep: {}, // { [idx]: { status: 'loading'|'ready'|'error', reel, error } }
+    photoCache: {}, // { [query]: { url, title } | null }
     viewEl: null,
     headEl: null,
     bodyEl: null,
@@ -324,6 +325,67 @@
       }
     });
     return svg;
+  }
+
+  function fetchWikiPhoto(query) {
+    var key = (query || '').trim().toLowerCase();
+    if (!key) return Promise.resolve(null);
+    if (Object.prototype.hasOwnProperty.call(state.photoCache, key)) {
+      return Promise.resolve(state.photoCache[key]);
+    }
+    var url =
+      'https://commons.wikimedia.org/w/api.php?origin=*&action=query&generator=search&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&gsrsearch=' +
+      encodeURIComponent(query);
+    return fetch(url)
+      .then(function (r) {
+        return r.ok ? r.json() : null;
+      })
+      .then(function (data) {
+        var pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
+        var pick = null;
+        for (var i = 0; i < pages.length; i++) {
+          var info = pages[i].imageinfo && pages[i].imageinfo[0];
+          if (!info) continue;
+          var mime = info.mime || '';
+          if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') continue;
+          var imgUrl = info.thumburl || info.url;
+          if (!imgUrl) continue;
+          pick = { url: imgUrl, title: (pages[i].title || '').replace(/^File:/i, '').replace(/\.[^.]+$/, '') };
+          break;
+        }
+        state.photoCache[key] = pick;
+        return pick;
+      })
+      .catch(function () {
+        state.photoCache[key] = null;
+        return null;
+      });
+  }
+
+  function buildStepPhotoSlot(step, title) {
+    var slot = el('div', { style: 'display:contents' });
+    var q = [step.heading, title].filter(Boolean).join(' ');
+    fetchWikiPhoto(q).then(function (photo) {
+      if (!photo || !slot.parentNode) return;
+      var fig = el('figure', { class: 'ex-photo-fig' }, [
+        el('img', {
+          src: photo.url,
+          alt: step.heading || photo.title || 'Reference image',
+          loading: 'lazy',
+          referrerpolicy: 'no-referrer',
+          onError: function () {
+            if (fig.parentNode) fig.parentNode.removeChild(fig);
+          },
+        }),
+        el('figcaption', { class: 'ex-photo-cap' }, [
+          el('span', { text: photo.title.slice(0, 42) }),
+          el('span', { text: 'Wikimedia Commons' }),
+        ]),
+      ]);
+      slot.innerHTML = '';
+      slot.appendChild(fig);
+    });
+    return slot;
   }
 
   function renderVisual(vis, step) {
@@ -825,6 +887,7 @@
               ? el('span', { class: 'ex-takeaway-pill', text: boardResult.extraHighlight })
               : null,
             renderVisual(step.visual, step),
+            buildStepPhotoSlot(step, exp.title),
             el('div', { class: 'ex-item-bar' }, [
               el('button', {
                 type: 'button',

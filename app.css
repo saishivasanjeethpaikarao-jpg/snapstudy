@@ -807,3 +807,6 @@ button.chip2:active{transform:scale(.97)}
 .reel.vb .stage .scene{width:100%;height:100%;position:relative}
 .reel.vb .stage .scene svg{width:100%;height:100%;max-width:none;max-height:none}
 .reel.vb .sc.sc1 .scpath{display:none}
+
+.reel.vb .sc.sc1.vbskip{display:none}
+.reel.vb .sc.sc1.vbline{display:block}

@@ -26,7 +26,6 @@
         <a href="#modes">Modes</a>
         <a href="#screens">Screens</a>
         <a href="#architecture">Gemma 4 Flow</a>
-        <a href="#scope">Honest Scope</a>
       </nav>
       <div class="nav-cta">
         <a class="btn btn-primary btn-sm" href="/">
@@ -368,46 +367,6 @@
           <span>Firestore</span>
           <span>Web Speech API</span>
           <span>pdf.js · JSZip · mammoth</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- HONEST SCOPE DISCLOSURE -->
-    <section class="section" id="scope">
-      <div class="wrap">
-        <div class="sec-head">
-          <span class="kicker">Transparency for judges</span>
-          <h2>Exactly what was built today vs. what existed before.</h2>
-          <p>We disclose reused code and AI coding assistance openly as required by the rules.</p>
-        </div>
-
-        <div class="scope-grid">
-          <article class="scope-card scope-today reveal">
-            <span class="badge-soft badge-green">Built Today · Dec 29, 2026</span>
-            <h3>New Hackcember '26 work</h3>
-            <ul>
-              <li>Cloudflare Pages + Pages Functions deployment and server-side secret handling (<code>GEMMA_API_KEY</code> header only)</li>
-              <li><code>functions/api/generate.ts</code> — Gemma 4 multimodal extraction, inline + Files API fallback, 26B→31B failover, and tolerant JSON repair</li>
-              <li><code>functions/api/explain.ts</code> — structured whiteboard lessons with retry budgets and plain-sentence errors</li>
-              <li><strong>Explain it live</strong> infinite 2D pan-and-zoom whiteboard (<code>explain.js</code>, <code>explain.css</code>): animated avatar, greeting, spoken transitions, karaoke sync, Ask dock with mic, Quick Check, Cheat Sheet, monochrome SVG icons, and responsive breakpoints</li>
-              <li>Hand-drawn SVG scene diagrams for science, maths, chemistry, forces, timeline, and process steps + visual-first reel updates</li>
-              <li>Email/password sign-in alongside Google sign-in and mobile UX/contrast fixes</li>
-            </ul>
-          </article>
-
-          <article class="scope-card scope-prior reveal">
-            <span class="badge-soft badge-neutral">Prior Codebase</span>
-            <h3>Carried over from earlier SnapStudy</h3>
-            <ul>
-              <li>Core SnapStudy front-end shell, navigation tabs, and local styling base</li>
-              <li>Built-in sample C programming course data and pre-recorded narration audio files (<code>audio/</code>)</li>
-              <li>Firebase Auth / Firestore sync scaffolding (<code>sync.js</code>, <code>profiles.js</code>)</li>
-              <li>Client-side file parsing libraries bundled in <code>libs/</code> (<code>pdf.js</code>, <code>JSZip</code>, <code>mammoth</code>)</li>
-            </ul>
-            <p class="scope-note">
-              <strong>AI disclosure:</strong> AI coding assistance was used to build and refine this project. At runtime, every AI model call goes strictly to Gemma 4 through the Google API.
-            </p>
-          </article>
         </div>
       </div>
     </section>

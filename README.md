@@ -1,56 +1,93 @@
-# Hackcember '26 - photo to reel to quiz
+# Snapstudy
 
-Point it at a photo of a textbook page or a lecture slide. It turns the page into five short teaching cards, asks one quiz question about them, and scores the answer. One screen in, one screen out.
+Live app: https://snapstudy-buw.pages.dev/
 
-Built for Hackcember '26 at Parul University, 29 December 2026, in the six-hour sprint. Category: Best Use of Gemma 4.
+Snapstudy turns a photo of a study page, a slide or a file into short teaching reels with a quiz, and it can also explain a topic live on a whiteboard while it talks. Point it at a page of notes: Gemma 4 reads the page, writes the lesson, and the app plays it back as vertical reels with narration and one question at the end. Built for Hackcember '26 at Parul University, category Best Use of Gemma 4.
 
-## What it does
+All screenshots below are from the live site at 390x844, with real Gemma 4 output.
 
-1. Pick a file: a photo or screenshot of a page, a PDF, a PPTX, or a .txt/.md file.
-2. Check the text. For a PDF or a slide, the extracted text appears in an editable box so a misread word can be fixed before spending a model call. For a photo, the image itself is what goes to the model, with an optional note.
-3. Generate. About five vertical cards come back, one idea each, with short captions.
-4. Take the quiz. One question, four options, then the right answer with a one-line explanation.
-5. See the score and start a new reel.
+## Home
 
-No login, no database, no stored data. Nothing is kept after the tab closes.
+![Home, with the two entry points](docs/1-home.png)
 
-## Stack
+Two ways in: make reels from a file or photo, or start a live whiteboard lesson. The C course below is the app's built-in sample content, not AI output.
 
-- Next.js (App Router) with TypeScript, deployed on Vercel.
-- Tailwind CSS or plain CSS modules, no UI library.
-- `pdfjs-dist` for PDF text and `JSZip` for PPTX slide XML, both in the browser.
-- Gemma 4 through the Google API, called from one server route, `POST /api/generate`, so the key never reaches the browser.
-- Primary model `gemma-4-26b-a4b-it`, automatic failover to `gemma-4-31b-it`. A busy model is handled as a normal state with a retry, not as an error.
+## Explain it live
+
+![A lesson drawn on the whiteboard](docs/2-whiteboard-lesson.png)
+
+Type a topic or attach a page. Gemma 4 returns a plan of four steps, and the app draws each one on an infinite whiteboard, writes the diagram, and speaks it. The step chips at the top jump between steps, and any step can be turned into a reel.
+
+![The check question at the end of the lesson](docs/3-whiteboard-quick-check.png)
+
+Every lesson ends with one check question. The answer is revealed only after you pick.
+
+## Photo or file to reels
+
+![The editor after reading a page photo](docs/4-reel-editor.png)
+
+Pick a photo, PDF, PPTX, DOCX, TXT or MD file. A photo is sent to the model as an image, not converted to text first. Gemma 4 picks a writing style, here `whiteboard_sketch`, and writes three cards. You can edit any card before starting.
+
+![One reel card with its visual](docs/5-reel-reader.png)
+
+The cards play full screen with voice, one idea each, with a drawn visual.
+
+![The quiz, answered](docs/6-quiz-answered.png)
+
+Then one quiz question, the right answer, and a line on why the tempting wrong answer is tempting.
+
+## How the Gemma side works
+
+Two Cloudflare Pages Functions call Gemma 4 through the Gemini API: `functions/api/generate.ts` for photo reading and reels, `functions/api/explain.ts` for the whiteboard. The browser never sees the key.
+
+- **Models.** `gemma-4-26b-a4b-it` first, `gemma-4-31b-it` as failover. Both ids are overridable with `GEMMA_MODEL_PRIMARY` and `GEMMA_MODEL_FALLBACK`.
+- **Key.** Read from `env.GEMMA_API_KEY` and sent in the `x-goog-api-key` header only, never in a URL. It is stored as an encrypted secret in the Cloudflare dashboard and is not in this repo.
+- **Retries.** A 429 or 5xx is retried twice on the same model with short backoff, about 400 ms then 900 ms. After that the next model in the chain is tried. The chain is then swept in rounds (6 in `generate.ts`, 3 in `explain.ts`) with backoff up to 4 s, inside a time budget (45 s for the photo path, 70 s for the app's reel path, 55 s for explain) and a per-attempt timeout, so one slow call cannot hold the request open.
+- **Images.** Sent inline as base64 first. If Gemma rejects the inline image, the function uploads it through the Files API and sends a file reference, then fails over to the other model if that fails too.
+- **JSON.** Gemma does not always return clean JSON. The parser strips code fences and prose, takes the first balanced object or array, repairs trailing commas and raw newlines inside strings, and unwraps a reply that came back inside a one-item array. If the shape is still wrong, one repair call shows the model its own answer and asks for JSON only. Then every card and quiz field is checked before anything reaches the screen.
+- **Styles.** The model picks one of five writing styles (`whiteboard_sketch`, `documentary`, `analogy_first`, `misconception`, `exam_drill`) and a visual for each card (`list`, `process`, `comparison`, `formula`, `keyword`, `timeline`, `equation`).
+- **Errors** reach the screen as one plain sentence and one next action. The detail goes to the Cloudflare log.
+
+## What was built today, and what was already there
+
+The app existed before today. The reader, the built-in C course, the quiz flow, the library, the profile pages and the visual design were built earlier in December and are unchanged.
+
+What is new today: the AI moved off Gemini onto Gemma 4, and the path became multimodal, so a photo now goes to the model as an image instead of being turned into text first. Along with that came the tolerant JSON parser and repair pass, the model chain with failover and time budgets, the five reel styles, the photo-to-reels flow, the voice for AI reels, and the Explain it live whiteboard (`functions/api/explain.ts`, `explain.js`, `explain.css`).
+
+## Voice
+
+AI-made reels are spoken by Cloudflare Workers AI text-to-speech, Deepgram Aura-2 (`@cf/deepgram/aura-2-en`, speaker Athena), through `functions/api/tts.ts` on the same Cloudflare account. Hinglish is spoken by the device voice, and so is everything else when a TTS call fails: `/api/tts` answers 503 and the app falls back to the browser's speech. The built-in C course plays pre-recorded audio files.
 
 ## Run it locally
 
 ```bash
-npm install
-cp .env.example .env.local
-# put your Google AI Studio key in .env.local
-npm run dev
+git clone https://github.com/saishivasanjeethpaikarao-jpg/snapstudy.git
+cd snapstudy
+cp .dev.vars.example .dev.vars    # put your Google AI Studio key in GEMMA_API_KEY
+npx wrangler pages dev .
 ```
 
-Open http://localhost:3000 on the desktop, or the LAN address on a phone.
-
-## Environment variables
-
-| Name | Required | Default | Notes |
-| --- | --- | --- | --- |
-| `GEMMA_API_KEY` | yes | none | Google AI Studio API key with Gemma access. Server only. |
-| `GEMMA_MODEL` | no | `gemma-4-26b-a4b-it` | Primary model id. |
-| `GEMMA_MODEL_FALLBACK` | no | `gemma-4-31b-it` | Tried once after the primary retries fail. |
-
-`.env.local` is gitignored. On Vercel, set the same three in the project's environment settings.
+Open the printed local address. A phone-shaped window (390 px wide) is the intended size. The Workers AI binding only exists on Cloudflare, so locally `/api/tts` answers 503 and AI reels are spoken by the device voice.
 
 ## Deploy
 
-Import the repo into Vercel, keep the Next.js preset, set the three environment variables for Production, deploy. The build needs nothing else.
+Cloudflare Pages, connected to this repo. No build step.
 
-## API route
+| Setting | Value |
+| --- | --- |
+| Framework preset | None |
+| Build command | empty |
+| Build output directory | `/` |
+| `GEMMA_API_KEY` | your Google AI Studio key, set as a secret |
+| `GEMMA_MODEL_PRIMARY` | `gemma-4-26b-a4b-it` |
+| `GEMMA_MODEL_FALLBACK` | `gemma-4-31b-it` |
+| Workers AI binding | variable name `AI`, service Workers AI |
 
-`POST /api/generate` takes `{ text, note, image }` and returns `{ status: "ok", model, cards, quiz }`, or `{ status: "busy" }` when every Gemma attempt is rate limited or unavailable, or `{ status: "error", code, message }`. The exact shape is in `TRD.md`.
+The site is plain HTML, CSS and JS at the repo root; `functions/` holds the Pages Functions. Nothing needs compiling, so a push to `main` deploys as it is.
 
-## AI assistance
+## Known limits
 
-AI coding assistance was used to build this project, as declared on the submission. All model calls at runtime go to Gemma 4 through the Google API; no other model is called anywhere in the code.
+- **Gemma availability.** The free Gemma 4 endpoints answer 503 "high demand" in bursts, especially during a hackathon. The retries usually ride it out. When they do not, the app says Gemma is busy and keeps the page, and a request can take up to about 75 seconds.
+- **The reader's look is unchanged** from the earlier version of the app. Today's work was the AI behind it, not its design.
+- **Explain it live is new** and less proven than the photo path: far fewer runs, and its lesson planning is more fragile than a single reel.
+- **No auth or rate limit** on `/api/generate`. Anyone with the URL can spend the key's quota. Acceptable for a demo, not for a public launch.

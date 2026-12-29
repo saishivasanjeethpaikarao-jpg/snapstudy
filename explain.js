@@ -546,16 +546,27 @@
     }
   }
 
+  function getViewportInsets() {
+    var topInset = 72;
+    var bottomInset = 148;
+    var hud = state.stageEl ? state.stageEl.querySelector('.ex-hud-stack') : null;
+    if (hud && hud.offsetHeight) topInset = Math.max(topInset, hud.offsetHeight + 22);
+    if (state.dockEl && state.dockEl.offsetHeight) {
+      bottomInset = Math.max(bottomInset, state.dockEl.offsetHeight + 20);
+    }
+    return { top: topInset, bottom: bottomInset };
+  }
+
   function focusBox(box, targetZoom) {
     if (!state.stageEl || !box) return;
     var vw = state.stageEl.clientWidth || 390;
     var vh = state.stageEl.clientHeight || 520;
-    var topInset = 68; // clears floating Today's Path pill bar cleanly
-    var usableH = Math.max(240, vh - topInset - 18);
-    var z = targetZoom || Math.min(1, (vw - 24) / box.w);
-    state.zoom = Math.max(0.32, Math.min(1.35, Math.round(z * 100) / 100));
+    var insets = getViewportInsets();
+    var usableH = Math.max(180, vh - insets.top - insets.bottom);
+    var z = targetZoom || Math.min(1, (vw - 24) / box.w, usableH / Math.max(240, box.h));
+    state.zoom = Math.max(0.28, Math.min(1.3, Math.round(z * 100) / 100));
     state.camX = vw / 2 - (box.x + box.w / 2) * state.zoom;
-    state.camY = topInset + Math.max(6, (usableH - box.h * state.zoom) / 2) - box.y * state.zoom;
+    state.camY = insets.top + Math.max(4, (usableH - box.h * state.zoom) / 2) - box.y * state.zoom;
     applyCamera(true);
   }
 
@@ -571,17 +582,21 @@
     var checkEl = document.getElementById('exCheckNode');
     if (checkEl) {
       var ct = parseInt(checkEl.style.top || '0', 10) || 0;
-      maxY = Math.max(maxY, ct + (checkEl.offsetHeight || 320) + 60);
+      maxY = Math.max(maxY, ct + (checkEl.offsetHeight || 320) + 40);
+    }
+    var cheatEl = document.getElementById('exCheatSheet');
+    if (cheatEl) {
+      var st = parseInt(cheatEl.style.top || '0', 10) || 0;
+      maxY = Math.max(maxY, st + (cheatEl.offsetHeight || 280) + 40);
     }
     var vw = state.stageEl.clientWidth || 390;
     var vh = state.stageEl.clientHeight || 520;
-    var topInset = 66;
-    var bottomInset = 152; // clears floating bottom ASK dock completely!
-    var zx = (vw - 24) / maxX;
-    var zy = (vh - topInset - bottomInset) / maxY;
-    state.zoom = Math.max(0.24, Math.min(0.95, Math.round(Math.min(zx, zy) * 100) / 100));
+    var insets = getViewportInsets();
+    var zx = (vw - 20) / maxX;
+    var zy = (vh - insets.top - insets.bottom) / maxY;
+    state.zoom = Math.max(0.22, Math.min(0.95, Math.round(Math.min(zx, zy) * 100) / 100));
     state.camX = (vw - maxX * state.zoom) / 2;
-    state.camY = topInset;
+    state.camY = insets.top;
     applyCamera(true);
   }
 
@@ -1693,12 +1708,14 @@
       state.titleEl.textContent = state.explanation.title;
       state.worldEl = el('div', { class: 'ex-world' });
       state.hudPathEl = el('div', { class: 'ex-hud-path', 'aria-label': "Today's path" });
-      state.stageEl = el('div', { class: 'ex-stage' }, [
+      var hudStack = el('div', { class: 'ex-hud-stack' }, [
         state.hudPathEl,
-        state.isMock ? el('span', { class: 'ex-hud-mock', text: 'Demo replay' }) : null,
-        el('span', { class: 'ex-pan-hint', text: 'Drag to pan · Pinch/+/− zoom' }),
-        state.worldEl,
+        el('div', { class: 'ex-hud-subrow' }, [
+          state.isMock ? el('span', { class: 'ex-hud-mock', text: 'Demo replay' }) : null,
+          el('span', { class: 'ex-pan-hint', text: 'Drag to pan · Pinch/+/− zoom' }),
+        ]),
       ]);
+      state.stageEl = el('div', { class: 'ex-stage' }, [hudStack, state.worldEl]);
       attachStagePan(state.stageEl);
       state.bodyEl.appendChild(state.stageEl);
 
@@ -2058,10 +2075,24 @@
     else upCard.parentNode.appendChild(card);
   }
 
+  var resizeTimer = null;
+  function handleViewportResize() {
+    if (!state.open || state.phase !== 'board' || !state.explanation) return;
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      reflowBoardLayout();
+      var idx = Math.max(0, state.revealedCount - 1);
+      if (state.showCheck) fitAllNodes();
+      else if (state.layoutPositions[idx]) focusBox(state.layoutPositions[idx]);
+    }, 140);
+  }
+
   function init() {
     ensureVoicesLoaded();
     buildOverlay();
     mountHomeEntry();
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', handleViewportResize);
   }
 
   // Let the reel reader draw a card with the same hand-drawn scenes the board

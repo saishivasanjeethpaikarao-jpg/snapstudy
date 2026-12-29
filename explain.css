@@ -456,23 +456,31 @@
   }
 }
 
-/* floating Today's Path pill strip at top of viewport */
+/* floating top HUD stack (Today's path + optional status pill — never overlaps!) */
 
-.ex-hud-path {
+.ex-hud-stack {
   position: absolute;
   top: 10px;
   left: 10px;
   right: 10px;
   z-index: 12;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
-  overflow: visible;
+  pointer-events: none;
+}
+
+.ex-hud-path {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
   pointer-events: auto;
-  /* a soft HUD behind the chips so the board does not show through them */
   padding: 6px;
   border-radius: 16px;
-  background: rgba(253, 251, 242, 0.86);
+  background: rgba(253, 251, 242, 0.88);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   box-shadow: 0 4px 14px rgba(18, 32, 59, 0.08);
@@ -510,11 +518,14 @@
   border-color: rgba(30, 142, 78, 0.25);
 }
 
+.ex-hud-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .ex-hud-mock {
-  position: absolute;
-  top: 46px;
-  left: 10px;
-  z-index: 12;
   background: #fff2b2;
   color: #5c3d00;
   font-size: 10.5px;
@@ -522,20 +533,19 @@
   border-radius: 980px;
   padding: 2px 9px;
   pointer-events: none;
+  white-space: nowrap;
 }
 
 .ex-pan-hint {
-  position: absolute;
-  top: 46px;
-  right: 10px;
-  z-index: 12;
+  margin-left: auto;
   font-size: 10.5px;
   font-weight: 600;
   color: #5c667a;
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.85);
   border-radius: 980px;
   padding: 2px 8px;
   pointer-events: none;
+  white-space: nowrap;
 }
 
 /* open-canvas nodes (NO heavy boxed cards — written straight onto the board!) */
@@ -1139,7 +1149,7 @@
   background: #f5f3ea;
 }
 
-/* Mobile compact layout (390px) — fits every pill with zero clipping */
+/* Full responsive breakpoints: ultra-small phone, phone, tablet, laptop, ultrawide, landscape */
 @media (max-width: 520px) {
   .ex-head {
     padding: max(8px, env(safe-area-inset-top)) 8px 6px;
@@ -1181,33 +1191,119 @@
   .ex-head-title {
     display: none;
   }
-  .ex-hud-mock {
-    top: 52px;
+  .ex-pan-hint {
+    display: none;
   }
   .ex-dock {
     padding: 0 8px calc(8px + env(safe-area-inset-bottom));
-    gap: 6px;
+    gap: 5px;
   }
   .ex-avatar-wrap,
   .ex-avatar-ring {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
   }
   .ex-follow-btn {
     display: none;
   }
   .ex-dock-center {
-    padding: 9px 10px 8px;
+    padding: 8px 10px 8px;
     border-radius: 20px;
+    gap: 6px;
   }
   .ex-karaoke {
     font-size: 12.5px;
-    max-height: 46px;
+    line-height: 1.38;
+    max-height: 62px;
+  }
+  .ex-mic-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .ex-ask-send {
+    width: 30px;
+    height: 30px;
+  }
+  .ex-ask-input {
+    font-size: 13.5px;
+    padding: 4px 2px;
   }
   .ex-round-btn {
     width: 34px;
     height: 34px;
     font-size: 13px;
+  }
+}
+
+@media (max-width: 360px) {
+  .ex-zoom-val {
+    display: none;
+  }
+  .ex-speed-btn {
+    padding: 0 5px;
+  }
+  .ex-mode-seg button {
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
+  .ex-avatar-wrap,
+  .ex-avatar-ring {
+    width: 38px;
+    height: 38px;
+  }
+  .ex-round-btn {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (min-width: 768px) {
+  .ex-dock {
+    padding: 0 20px calc(16px + env(safe-area-inset-bottom));
+    gap: 16px;
+  }
+  .ex-dock-center {
+    max-width: 640px;
+    padding: 14px 18px 12px;
+  }
+  .ex-avatar-wrap,
+  .ex-avatar-ring {
+    width: 58px;
+    height: 58px;
+  }
+  .ex-round-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .ex-dock {
+    padding: 0 28px calc(20px + env(safe-area-inset-bottom));
+  }
+  .ex-dock-center {
+    max-width: 680px;
+  }
+}
+
+@media (max-height: 500px) {
+  .ex-head {
+    padding: 6px 10px;
+  }
+  .ex-dock {
+    padding: 0 10px 6px;
+  }
+  .ex-dock-center {
+    padding: 6px 10px;
+    gap: 4px;
+  }
+  .ex-karaoke {
+    max-height: 36px;
+    font-size: 12px;
+  }
+  .ex-avatar-bubble,
+  .ex-follow-btn {
+    display: none;
   }
 }
 

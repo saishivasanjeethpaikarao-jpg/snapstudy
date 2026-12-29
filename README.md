@@ -1,3 +1,5 @@
+<p align="center"><img src="icons/icon-512.png" alt="Snapstudy" width="112"></p>
+
 # Snapstudy
 
 Live app: https://snapstudy-buw.pages.dev/
@@ -11,6 +13,7 @@ All screenshots below are from the live site at 390x844, with real Gemma 4 outpu
 ![Home, with the two entry points](docs/1-home.png)
 
 Two ways in: make reels from a file or photo, or start a live whiteboard lesson. The C course below is the app's built-in sample content, not AI output.
+
 
 ## Explain it live
 
@@ -35,6 +38,59 @@ The cards play full screen with voice, one idea each, with a drawn visual.
 ![The quiz, answered](docs/6-quiz-answered.png)
 
 Then one quiz question, the right answer, and a line on why the tempting wrong answer is tempting.
+
+## How it works
+
+Gemma 4 writes the words and picks the visuals. Cloudflare serves the site, runs the two Pages Functions and speaks the reels. The device voice is only a fallback.
+
+### From a page to a reel
+
+```mermaid
+flowchart TD
+    A[Student] --> B{Entry point}
+    B -->|"Photo of a page"| C["POST /api/generate, mode extract"]
+    C --> D["Gemma 4 reads the page as an image"]
+    D --> E["Page text back to the browser"]
+    B -->|"PDF, PPTX, DOCX, TXT, MD"| F["Text pulled in the browser: pdf.js, JSZip, mammoth"]
+    B -->|"Typed topic"| G["Topic text, no file"]
+    E --> H["POST /api/generate with the text"]
+    F --> H
+    G --> H
+    H --> I["Gemma 4, one JSON reply"]
+    I --> J["Style: whiteboard_sketch, documentary, analogy_first, misconception or exam_drill"]
+    I --> K["Three cards: title, spoken script, visual"]
+    I --> L["One quiz question with the answer and why the wrong one tempts"]
+    K --> M["POST /api/tts, one call per card script"]
+    M --> N["Workers AI, Deepgram Aura-2, speaker Athena"]
+    M -->|"503, or Hinglish chosen"| O["Device voice"]
+    J --> P[Reader]
+    K --> P
+    L --> P
+    N --> P
+    O --> P
+```
+
+### Explain it live
+
+```mermaid
+flowchart TD
+    A["Topic, text or a page photo"] --> B["POST /api/explain"]
+    B --> C["Gemma 4 plans four steps"]
+    C --> D["Each step: heading, board text, spoken line, highlight, diagram"]
+    D --> E["Whiteboard draws the step and speaks it"]
+    E --> F["One check question at the end"]
+```
+
+### The reader
+
+```mermaid
+stateDiagram-v2
+    [*] --> Loading
+    Loading --> Reel: cards and voice ready
+    Reel --> Quiz: last card
+    Quiz --> End: answered, then score
+    End --> [*]
+```
 
 ## How the Gemma side works
 

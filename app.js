@@ -469,7 +469,7 @@ async function parseImage(file){
  const b64=ph.b64,mime=ph.mime;
  if(!b64)throw new Error('Could not read that photo.');
  aiCounter('Reading your photo');
- const r=await aiPostRetry({mode:'extract',imageBase64:b64,mimeType:mime},75000);
+ const r=await aiPostRetry({mode:'extract',imageBase64:b64,mimeType:mime},100000);
  aiStopCounter();
  const ok=r.ok,d=r.d;
  if(!ok&&r.reason==='busy')throw new Error('busy');
@@ -560,7 +560,7 @@ async function handleFile(file){
   aiCounter('Writing your reels');
   for(let i=0;i<chunks.length;i++){
    AI_STATE=chunks.length>1?'Writing your reels (part '+(i+1)+' of '+chunks.length+')':'Writing your reels';
-   const r=await aiPostRetry({text:chunks[i],name,u:aiUid()},75000);
+   const r=await aiPostRetry({text:chunks[i],name,u:aiUid()},100000);
    if(!r.ok||!Array.isArray(r.d.cards)){
     if(r.reason==='cap'&&cards.length)break;
     if(r.reason==='cap')throw new Error('cap');

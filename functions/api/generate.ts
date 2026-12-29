@@ -748,6 +748,15 @@ function validateAppReel(raw: unknown): { ok: true; value: AppReel } | { ok: fal
     cards.push(built);
     if (cards.length >= 8) break;
   }
+  // Three cards, and the closing one always survives: keep the hook, one
+  // middle beat, and the last card the model wrote.
+  if (cards.length > 3) {
+    const first = cards[0];
+    const middle = cards[Math.floor(cards.length / 2)];
+    const last = cards[cards.length - 1];
+    cards.length = 0;
+    cards.push(first, middle, last);
+  }
   if (cards.length < 2) problems.push('needs at least 2 usable cards, got ' + cards.length);
 
   const quiz: AppQuiz[] = [];

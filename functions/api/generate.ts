@@ -495,7 +495,15 @@ function parseJsonLoose(raw: string): unknown {
   for (const candidate of [block, repairJsonText(block)]) {
     try {
       const parsed = JSON.parse(candidate);
-      if (Array.isArray(parsed)) return { cards: parsed };
+      if (Array.isArray(parsed)) {
+        // Gemma sometimes wraps the whole answer in a one-item array:
+        // [{"style":"...","cards":[...],"quiz":[...]}]. Take the object inside.
+        const wrapper = parsed.find(
+          (item) => item && typeof item === 'object' && !Array.isArray(item) && 'cards' in (item as Record<string, unknown>)
+        );
+        if (wrapper) return wrapper;
+        return { cards: parsed };
+      }
       return parsed;
     } catch (error) {
       /* try the repaired version next */
@@ -773,7 +781,8 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
 
   return [
     head,
-    'Return JSON only, in exactly this shape:',
+    'Return raw JSON only. No code fences, no prose before or after, no markdown.',
+    'Exactly this shape, one object, every key present:',
     '{"style":"whiteboard_sketch","cards":[{"title":"3-5 word heading","script":"one or two very short spoken sentences","vis":{"type":"list","items":["point","point"]}}],"quiz":[{"question":"one short question","options":["a","b","c","d"],"answer":0,"explain":"one short sentence"}]}',
     'How to write the cards:',
     '- Card 1 is the HOOK. Open with a question or a surprising claim about the topic. Never open with a definition.',
@@ -872,7 +881,7 @@ async function appReelResponse(options: {
       apiKey: options.apiKey,
       instruction,
       jsonMode: true,
-      maxOutputTokens: 1200,
+      maxOutputTokens: 3000,
       // A slow answer that lands beats a fast failure. The screen waits 75s
       // and shows a live counter, so this path may use most of that.
       budgetMs: 70000,

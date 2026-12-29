@@ -407,6 +407,13 @@ function reelInstruction(text: string): string {
     'You are making a short teaching reel from the study text below.',
     'Return JSON only, with exactly this shape:',
     '{"title":"short title, max 60 characters","cards":[{"title":"3-6 word heading","caption":"1-2 sentences, max 220 characters"}],"quiz":[{"question":"one question","options":["option 1","option 2","option 3","option 4"],"answerIndex":0,"explanation":"one sentence"}]}',
+    'First pick one style that fits this ' + (kind === 'text' ? 'material' : 'topic') + ', and put it in the "style" key:',
+    '- "whiteboard_sketch": the idea drawn step by step. Use for processes, mechanisms, cycles. Hook: the thing happening right now. Cards: what happens first, then the mechanism, then why it matters.',
+    '- "documentary": a real story with cause and effect. Use for history, discoveries, biology. Hook: the moment something changed. Cards: the situation, the turning point, the consequence.',
+    '- "analogy_first": hang the idea on an everyday object the student already knows. Use for abstract ideas. Hook: the everyday object doing the same job. Cards: the object, how it maps, where the analogy stops.',
+    '- "misconception": state the wrong belief students hold, then take it apart. Use for maths, physics and common traps. Hook: "Almost everyone thinks ...". Cards: the wrong belief, why it feels right, what actually happens.',
+    '- "exam_drill": definition, formula, the trap, then one worked step. Use for programming and formulas. Hook: the question that looks easy and is not. Cards: the definition in one line, the formula, the trap.',
+    'Return "style" as the first key, spelled exactly as one of those five ids.',
     'How to write the cards:',
     '- exactly 3 cards.',
     '- Card 1 is the HOOK: a question or a surprising claim. Never a definition.',
@@ -625,7 +632,12 @@ const FIXTURE_REEL: Reel = {
 
 type AppCard = { title: string; script: string; vis?: Record<string, unknown> };
 type AppQuiz = { question: string; options: string[]; answer: number; explain: string };
-type AppReel = { cards: AppCard[]; quiz: AppQuiz[] };
+type AppReel = { cards: AppCard[]; quiz: AppQuiz[]; style: string };
+
+// The five reel styles Gemma may pick from. Each one is a writing rule set,
+// not a renderer: the style only chooses the words and, through them, which
+// of the existing visual types fits.
+const REEL_STYLES = ['whiteboard_sketch', 'documentary', 'analogy_first', 'misconception', 'exam_drill'];
 
 const VIS_TYPES = ['list', 'process', 'comparison', 'formula', 'code', 'keyword', 'timeline', 'equation'];
 
@@ -740,7 +752,9 @@ function validateAppReel(raw: unknown): { ok: true; value: AppReel } | { ok: fal
 
 
   if (problems.length) return { ok: false, problems };
-  return { ok: true, value: { cards, quiz } };
+  const asked = cleanString((record as Record<string, unknown>).style, 40).toLowerCase().replace(/[^a-z_]/g, '');
+  const style = REEL_STYLES.indexOf(asked) >= 0 ? asked : 'whiteboard_sketch';
+  return { ok: true, value: { cards, quiz, style } };
 }
 
 function appInstruction(kind: 'text' | 'topic', source: string): string {
@@ -752,7 +766,7 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
   return [
     head,
     'Return JSON only, in exactly this shape:',
-    '{"cards":[{"title":"3-5 word heading","script":"one or two very short spoken sentences","vis":{"type":"list","items":["point","point"]}}],"quiz":[{"question":"one short question","options":["a","b","c","d"],"answer":0,"explain":"one short sentence"}]}',
+    '{"style":"whiteboard_sketch","cards":[{"title":"3-5 word heading","script":"one or two very short spoken sentences","vis":{"type":"list","items":["point","point"]}}],"quiz":[{"question":"one short question","options":["a","b","c","d"],"answer":0,"explain":"one short sentence"}]}',
     'How to write the cards:',
     '- Card 1 is the HOOK. Open with a question or a surprising claim about the topic. Never open with a definition.',
     '- One idea per card. Never two ideas in one card.',
@@ -786,6 +800,7 @@ const APP_REPAIR_INSTRUCTION =
   'Shape: {"cards":[{"title":"...","script":"...","vis":{"type":"list","items":["...","..."]}}],"quiz":[{"question":"...","options":["...","...","...","..."],"answer":0,"explain":"..."}]}';
 
 const FIXTURE_APP: AppReel = {
+  style: 'documentary',
   cards: [
     {
       title: 'Plants make their own food',

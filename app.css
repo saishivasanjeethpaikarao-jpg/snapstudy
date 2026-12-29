@@ -800,3 +800,5 @@ button.chip2:active{transform:scale(.97)}
 .reel.vb .sc .w.rise{display:inline-block;animation:wordRise .38s ease-out both}
 .reel.vb{transition:opacity .45s ease,transform .45s ease}
 .reel.vb:not(.live){opacity:.35;transform:scale(1.03)}
+
+.reel.vb .sc .w.rise{display:inline-block;margin-right:.26em}

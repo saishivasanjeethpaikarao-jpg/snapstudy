@@ -274,9 +274,13 @@ async function askAboutImage(options: {
   mimeType: string;
   instruction: string;
 }): Promise<GenerateResponse> {
+  const chain = models(options.env);
+  const started = Date.now();
   let lastError: GemmaError = new GemmaError('unusable', 'no attempt made');
 
-  for (const model of models(options.env)) {
+  for (let round = 0; round < ROUNDS; round++) {
+  for (const model of chain) {
+    if (outOfTime(started)) throw lastError;
     // Attempt 1: the image inline in the request body.
     try {
       return await generateOnce({
@@ -311,10 +315,26 @@ async function askAboutImage(options: {
       const failure = error as GemmaError;
       lastError = failure;
       if (failure.kind === 'key_rejected') throw failure;
+      if (failure.kind === 'busy') await sleep(roundBackoff(round));
     }
+  }
   }
 
   throw lastError;
+}
+
+// Every Gemma model this deployment knows, tried in order, round after round,
+// until the budget runs out. Gemma 4 returns 503 "high demand" in bursts, so a
+// single pass over the models is not enough to ride one out.
+const ROUNDS = 6;
+const BUDGET_MS = 45000;
+
+function roundBackoff(round: number): number {
+  return Math.min(600 * Math.pow(2, round), 4000) + Math.floor(Math.random() * 400);
+}
+
+function outOfTime(started: number): boolean {
+  return Date.now() - started > BUDGET_MS;
 }
 
 // Text request with model failover.
@@ -324,20 +344,26 @@ async function askText(options: {
   instruction: string;
   jsonMode: boolean;
 }): Promise<GenerateResponse> {
+  const chain = models(options.env);
+  const started = Date.now();
   let lastError: GemmaError = new GemmaError('unusable', 'no attempt made');
 
-  for (const model of models(options.env)) {
-    try {
-      return await generateOnce({
-        apiKey: options.apiKey,
-        model,
-        jsonMode: options.jsonMode,
-        parts: [{ text: options.instruction }],
-      });
-    } catch (error) {
-      const failure = error as GemmaError;
-      lastError = failure;
-      if (failure.kind === 'key_rejected') throw failure;
+  for (let round = 0; round < ROUNDS; round++) {
+    for (const model of chain) {
+      if (outOfTime(started)) throw lastError;
+      try {
+        return await generateOnce({
+          apiKey: options.apiKey,
+          model,
+          jsonMode: options.jsonMode,
+          parts: [{ text: options.instruction }],
+        });
+      } catch (error) {
+        const failure = error as GemmaError;
+        lastError = failure;
+        if (failure.kind === 'key_rejected') throw failure;
+        if (failure.kind === 'busy') await sleep(roundBackoff(round));
+      }
     }
   }
 
@@ -361,7 +387,7 @@ function reelInstruction(text: string): string {
     'Return JSON only, with exactly this shape:',
     '{"title":"short title, max 60 characters","cards":[{"title":"3-6 word heading","caption":"1-2 sentences, max 220 characters"}],"quiz":[{"question":"one question","options":["option 1","option 2","option 3","option 4"],"answerIndex":0,"explanation":"one sentence"}]}',
     'Rules:',
-    '- exactly 5 cards.',
+    '- exactly 4 cards.',
     '- Each card teaches one idea and is understandable on its own, spoken aloud.',
     '- Plain, simple English. No markdown, no emoji, no numbering inside the captions.',
     '- Exactly one quiz question with exactly 4 options. answerIndex is 0-based and points at the correct option.',

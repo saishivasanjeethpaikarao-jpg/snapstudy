@@ -446,11 +446,30 @@ async function parseDocx(file){
  if(!paras.length)throw new Error('No text found in this file.');
  return parasToCards(paras,'Part');
 }
+async function shrinkPhoto(file){
+ const raw=async()=>{const out=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result||''));r.onerror=rej;r.readAsDataURL(file)});return {b64:out.slice(out.indexOf(',')+1),mime:file.type||'image/jpeg'}};
+ try{
+  const url=URL.createObjectURL(file);
+  try{
+   const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+   const max=1000,sc=Math.min(1,max/Math.max(img.width||1,img.height||1));
+   if(sc<1||file.size>250000){
+    const w=Math.max(1,Math.round((img.width||1)*sc)),h=Math.max(1,Math.round((img.height||1)*sc));
+    const c=document.createElement('canvas');c.width=w;c.height=h;
+    c.getContext('2d').drawImage(img,0,0,w,h);
+    const out=c.toDataURL('image/jpeg',0.8);
+    if(out&&out.length>2000)return {b64:out.slice(out.indexOf(',')+1),mime:'image/jpeg'};
+   }
+  }finally{URL.revokeObjectURL(url)}
+ }catch(e){}
+ return raw();
+}
 async function parseImage(file){
- const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const out=String(r.result||'');res(out.slice(out.indexOf(',')+1))};r.onerror=rej;r.readAsDataURL(file)});
+ const ph=await shrinkPhoto(file);
+ const b64=ph.b64,mime=ph.mime;
  if(!b64)throw new Error('Could not read that photo.');
  setMsg('#parseMsg','<span class="spin"></span>Reading your photo\u2026');
- const res=await fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'extract',imageBase64:b64,mimeType:file.type||'image/jpeg'})});
+ const res=await fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'extract',imageBase64:b64,mimeType:mime})});
  const d=await res.json().catch(()=>({}));
  if(!res.ok||!d.text){throw new Error(d.message||'That photo could not be read. Try a sharper one, or a PDF of the page.')}
  const paras=String(d.text).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);
@@ -493,6 +512,7 @@ async function handleFile(file){
   $('#upSteps').hidden=true;
   setMsg('#parseMsg','<span class="spin"></span>Writing your reels\u2026 <span id="aiProg"></span><br><small>The file\'s text goes to Google (free tier) to write the reels. The file itself never leaves this device.</small>');
   const cards=[];let quiz=[];
+  const busyT=setTimeout(()=>{const box=$('#parseMsg');if(box&&!cards.length)box.innerHTML='<div class="msg"><span class="spin"></span>Gemma is busy, retrying\u2026</div>'},9000);
   for(let i=0;i<chunks.length;i++){
    const pr=$('#aiProg');if(pr)pr.textContent=chunks.length>1?'(part '+(i+1)+' of '+chunks.length+')':'';
    const res=await fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:chunks[i],name,u:aiUid()})});
@@ -501,10 +521,11 @@ async function handleFile(file){
    cards.push(...d.cards);quiz=quiz.concat(Array.isArray(d.quiz)?d.quiz:[]);
    if(cards.length>=40)break;
   }
+  clearTimeout(busyT);
   setMsg('#parseMsg','');
   refreshQuota();
   showMaker(cards.slice(0,40),name,quiz.slice(0,5));
- }catch(e){$('#upSteps').hidden=true;
+ }catch(e){try{clearTimeout(busyT)}catch(x){}$('#upSteps').hidden=true;
   if(e&&e.message==='cap')setMsg('#parseMsg','Today\'s free AI limit is reached. It resets tomorrow; the built-in course and your saved reels keep working.');
   else if(e&&e.message==='ai')setMsg('#parseMsg','The reel writer could not read this right now. Check your connection and try again.');
   else{const m=String((e&&e.message)||'');

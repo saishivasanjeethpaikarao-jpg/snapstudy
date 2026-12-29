@@ -130,8 +130,13 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
   const prompt = instruction(messages, profile);
   let lastStatus = 502;
   let lastMessage = '';
+  const started = Date.now();
 
+  // Same shape as the reel path: walk every Gemma model, round after round,
+  // with backoff, until the budget runs out.
+  for (let round = 0; round < 4 && Date.now() - started < 40000; round++) {
   for (const model of models(env)) {
+    if (Date.now() - started > 40000) break;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const result = await callModel({ apiKey, model, prompt });
@@ -161,6 +166,9 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
       }
     }
     if (lastStatus === 401) break;
+  }
+    if (lastStatus === 401) break;
+    if (lastStatus === 429 || lastStatus >= 500) await sleep(Math.min(600 * Math.pow(2, round), 4000) + Math.floor(Math.random() * 400));
   }
 
   const busy = lastStatus === 429 || lastStatus >= 500 || lastStatus === 503;

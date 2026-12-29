@@ -134,6 +134,7 @@ async function callGenerateContent(options: {
   parts: Part[];
   jsonMode: boolean;
   maxOutputTokens?: number;
+  attemptMs?: number;
 }): Promise<{ status: number; body: GenerateResponse | null }> {
   const url = API_ROOT + '/models/' + encodeURIComponent(options.model) + ':generateContent';
 
@@ -146,7 +147,7 @@ async function callGenerateContent(options: {
   // A slow model must not hold the whole request open: give this attempt 30
   // seconds, then treat it as busy and let the caller try the next model.
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ATTEMPT_MS);
+  const timer = setTimeout(() => controller.abort(), options.attemptMs || ATTEMPT_MS);
   let res: Response;
   try {
     res = await fetch(url, {
@@ -348,8 +349,8 @@ function roundBackoff(round: number): number {
   return Math.min(600 * Math.pow(2, round), 4000) + Math.floor(Math.random() * 400);
 }
 
-function outOfTime(started: number): boolean {
-  return Date.now() - started > BUDGET_MS;
+function outOfTime(started: number, budgetMs?: number): boolean {
+  return Date.now() - started > (budgetMs || BUDGET_MS);
 }
 
 // Text request with model failover.
@@ -359,6 +360,8 @@ async function askText(options: {
   instruction: string;
   jsonMode: boolean;
   maxOutputTokens?: number;
+  budgetMs?: number;
+  attemptMs?: number;
 }): Promise<GenerateResponse> {
   const chain = models(options.env);
   const started = Date.now();
@@ -366,13 +369,14 @@ async function askText(options: {
 
   for (let round = 0; round < ROUNDS; round++) {
     for (const model of chain) {
-      if (outOfTime(started)) throw lastError;
+      if (outOfTime(started, options.budgetMs)) throw lastError;
       try {
         return await generateOnce({
           apiKey: options.apiKey,
           model,
           jsonMode: options.jsonMode,
           maxOutputTokens: options.maxOutputTokens,
+          attemptMs: options.attemptMs,
           parts: [{ text: options.instruction }],
         });
       } catch (error) {
@@ -835,6 +839,10 @@ async function appReelResponse(options: {
       instruction,
       jsonMode: true,
       maxOutputTokens: 1200,
+      // A slow answer that lands beats a fast failure. The screen waits 75s
+      // and shows a live counter, so this path may use most of that.
+      budgetMs: 70000,
+      attemptMs: 45000,
     });
     const firstRaw = textFromResponse(first);
     const firstParsed = parseJsonLoose(firstRaw);
@@ -850,6 +858,8 @@ async function appReelResponse(options: {
         jsonMode: true,
         instruction: APP_REPAIR_INSTRUCTION + '\n\nText to fix:\n' + firstRaw.slice(0, 6000),
         maxOutputTokens: 700,
+        budgetMs: 20000,
+        attemptMs: 20000,
       });
       const repaired = parseJsonLoose(textFromResponse(repair));
       checked = repaired

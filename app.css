@@ -667,3 +667,16 @@ button.chip2:active{transform:scale(.97)}
 .ssdb .btn{width:100%}
 
 .reel .rep{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;margin:16px auto 0}
+
+/* ---- reel reader: one identity per style, and a type scale that reads on a phone ---- */
+.reel[data-style="whiteboard_sketch"]{--a:#14202e;--b:#2b4a63;--c:#4aa3ff;--d:#9fd0ff}
+.reel[data-style="documentary"]{--a:#241407;--b:#6b4a24;--c:#e0a458;--d:#f2d3a0}
+.reel[data-style="analogy_first"]{--a:#0d2723;--b:#1f6f63;--c:#4ecdc4;--d:#a8f0e6}
+.reel[data-style="misconception"]{--a:#2a0a15;--b:#6d1b3a;--c:#ff5d8f;--d:#ffc2d1}
+.reel[data-style="exam_drill"]{--a:#0d1730;--b:#243b6b;--c:#6ea8fe;--d:#bcd3ff}
+.reel[data-style] .bg::before,.reel[data-style] .bg::after{opacity:.34}
+.reel[data-style] h2{font-size:32px;line-height:1.1;font-weight:800;letter-spacing:-.02em;margin-bottom:14px;max-width:15ch}
+.reel[data-style] .sc:not(.sc1){font-size:18px;line-height:1.55;font-weight:500;margin-top:16px;max-width:33ch;color:rgba(255,255,255,.95)}
+.reel[data-style] .stage{min-height:44vh;display:flex;align-items:center;justify-content:center;margin:4px 0 2px}
+.reel[data-style] .tag{opacity:.92;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.reel[data-style] .stn{padding:2px 9px;border-radius:980px;background:rgba(255,255,255,.18);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;font-weight:700;opacity:.95}

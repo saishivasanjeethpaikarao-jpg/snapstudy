@@ -766,6 +766,7 @@ function showMaker(cards,name,quiz,pub,style){
     break}
    btn.disabled=false;btn.textContent='Start studying'}
   const id=saveSet(name,out,pub);
+  if(style){const s0=store.get('ss:set:'+id)||{};s0.style=style;store.set('ss:set:'+id,s0)}
   if(quiz&&quiz.length){const set=store.get('ss:set:'+id);
    const qs=quiz.filter(q=>q.question&&q.options.length>=2).map((q,i)=>({id:'uq'+i,type:'mcq',source:name,answer:Math.min(q.answer,q.options.length-1),en:q}));
    if(qs.length){const mixed=[];let qi=0;
@@ -1052,13 +1053,14 @@ function speakOnDevice(txt){
 function buildReader(jumpTo){
  load();R=(CUST?CUST.reels:CH.reels);const F=feed();F.innerHTML='';
  $('#chTitle').textContent=CUST?CUST.title:('Chapter '+(CHI+1)+': '+CH.short);
+ const sty=(CUST&&CUST.style)||'',styName=sty?(STYLE_LABEL[sty]||''):'';
  R.forEach((r,i)=>{const p=pal[i%pal.length],s=document.createElement('section');s.className='reel';
  if(r.type==='concept'&&!hasMp3(r)&&r.vis&&(r.vis.type==='video'||r.vis.type==='image')&&r.en&&r.en.script)r.vis={type:'concept'};
- if(r.type==='concept'&&r.vis&&(r.vis.type==='video'||r.vis.type==='image'))s.classList.add('immersive');if(r.type==='concept')s.classList.add('cr');s.style.cssText=`--a:${p[0]};--b:${p[1]};--c:${p[2]};--d:${p[3]}`;
+ if(r.type==='concept'&&r.vis&&(r.vis.type==='video'||r.vis.type==='image'))s.classList.add('immersive');if(r.type==='concept')s.classList.add('cr');if(sty)s.dataset.style=sty;else s.style.cssText=`--a:${p[0]};--b:${p[1]};--c:${p[2]};--d:${p[3]}`;
   let h='<div class="bg"></div><div class="in">';
   if(r.type==='concept'&&r.scene&&Array.isArray(r.scene.pieces)&&r.scene.pieces.length<6&&!r.demo&&!r.widget&&typeof autoScene==='function'&&r.en&&r.en.script&&String(r.id||'').charAt(0)==='u')r.scene=null;
   if(r.type==='concept'&&!r.scene&&!r.demo&&!r.widget&&(!r.vis||r.vis.type==='concept'||r.vis.type==='code')&&typeof autoScene==='function'&&r.en&&r.en.script)r.scene=autoScene(r.title,r.en.script,r.vis&&r.vis.type==='code'?r.vis.code:null,r.keys);
-  if(r.type==='concept'){h+=`<div class="tag">Concept ${i+1}</div><h2>${esc(r.title)}</h2>`+(r.widget?`<div class="pill"><button class="on" data-m="w">Watch</button><button data-m="t">Try it</button></div>`:'')+`<div class="stage">${r.scene?sceneHTML(r.scene,r.title):(r.demo?demoHTML(r.demo):visHTML(r.vis))}</div>${r.scene?`<div class="sc sc1">${r.scene.steps?'<div class="scpath">'+r.scene.steps.map(st=>'<span class="scstep" data-t="'+st.t+'"><i></i>'+esc(st.label)+'</span>').join('')+'</div>':''}<span class="w1"></span></div>`:`<div class="sc">${esc(r.en.script).split(' ').map(w=>`<span class="w">${w} </span>`).join('')}</div>`}`+(!hasMp3(r)?'<div class="novoice">'+(r.en&&r.en.script&&voice?'Preparing voice\u2026':'Voice not available for this reel')+'</div>':'')+(r.id?`<div class="rail2"><button class="r2" data-share aria-label="Send this reel to a friend"><span class="ric">${ic('share',27)}</span></button><button class="r2${isSaved(lid(r.id))?' saved':''}" data-save="${lid(r.id)}" aria-label="Save this reel"><span class="ric">${ic('bm',27)}</span></button></div>`:'')}
+  if(r.type==='concept'){h+=`<div class="tag">Concept ${i+1}${styName?`<span class="stn">${esc(styName)}</span>`:''}</div><h2>${esc(r.title)}</h2>`+(r.widget?`<div class="pill"><button class="on" data-m="w">Watch</button><button data-m="t">Try it</button></div>`:'')+`<div class="stage">${r.scene?sceneHTML(r.scene,r.title):(r.demo?demoHTML(r.demo):visHTML(r.vis))}</div>${r.scene?`<div class="sc sc1">${r.scene.steps?'<div class="scpath">'+r.scene.steps.map(st=>'<span class="scstep" data-t="'+st.t+'"><i></i>'+esc(st.label)+'</span>').join('')+'</div>':''}<span class="w1"></span></div>`:`<div class="sc">${esc(r.en.script).split(' ').map(w=>`<span class="w">${w} </span>`).join('')}</div>`}`+(!hasMp3(r)?'<div class="novoice">'+(r.en&&r.en.script&&voice?'Preparing voice\u2026':'Voice not available for this reel')+'</div>':'')+(r.id?`<div class="rail2"><button class="r2" data-share aria-label="Send this reel to a friend"><span class="ric">${ic('share',27)}</span></button><button class="r2${isSaved(lid(r.id))?' saved':''}" data-save="${lid(r.id)}" aria-label="Save this reel"><span class="ric">${ic('bm',27)}</span></button></div>`:'')}
   else{const o=r.en.options,retried=retryMap()[r.id];h+=`<div class="tag">Quick check${retried?' <span class="retrytag">&middot; retrying</span>':''}</div><h2>${esc(r.en.question)}</h2>`+(r.code?`<div class="qcode">${esc(r.code)}</div>`:'')+o.map((x,k)=>`<button class="opt" data-k="${k}">${esc(x)}</button>`).join('')+`<div class="ex">${esc(r.en.explain||'')}</div><div class="lock">Answer to continue</div>`}
   h+=`<button class="rep" data-rep="${i}">Report a mistake</button></div>`+(i===0?'<div class="hint">Swipe up for the next reel. Tap to pause, double-tap to like, hold to freeze.</div>':'');
   s.innerHTML=h;F.appendChild(s);hydrateVis(s);fitStage(s);

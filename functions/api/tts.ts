@@ -1,7 +1,8 @@
 // Cloudflare Pages Function: POST /api/tts
 //
 // Voice for AI-made reels comes from Cloudflare Workers AI text-to-speech
-// (MeloTTS). It runs on the same Cloudflare account the site is already on:
+// (Deepgram Aura-2, English). It runs on the same Cloudflare account the site
+// is already on:
 // no second account, no API key, no card. The model is English-only, so a
 // Hinglish request is refused here and the app speaks it with the device
 // voice instead. Any failure answers 503 and the app falls back the same way.
@@ -11,6 +12,10 @@
 type AiBinding = { run: (model: string, input: Record<string, unknown>) => Promise<unknown> };
 
 type Env = { AI?: AiBinding };
+
+// Athena: clear, warm, moderate pace. Reads a lesson without sounding like a
+// newsreader or a cartoon.
+const SPEAKER = 'athena';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -50,9 +55,23 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
   if (!context.env.AI) return json({ error: 'tts_off', message: 'No voice binding on this deployment.' }, 503);
 
   try {
-    const out = (await context.env.AI.run('@cf/myshell-ai/melotts', { prompt: text, lang: 'en' })) as { audio?: string };
-    if (!out || !out.audio) return json({ error: 'tts_failed', message: 'The voice model returned no audio.' }, 502);
-    return audioResponse(out.audio);
+    // Aura-2 answers with audio bytes; older TTS models answered base64 JSON.
+    // Both shapes are handled so a model swap cannot break the voice.
+    const out = (await context.env.AI.run('@cf/deepgram/aura-2-en', {
+      text,
+      speaker: SPEAKER,
+      encoding: 'mp3',
+    })) as unknown;
+
+    if (out instanceof ReadableStream || out instanceof ArrayBuffer || ArrayBuffer.isView(out)) {
+      return new Response(out as BodyInit, {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=86400' },
+      });
+    }
+    const maybe = out as { audio?: string };
+    if (maybe && typeof maybe.audio === 'string' && maybe.audio) return audioResponse(maybe.audio);
+    return json({ error: 'tts_failed', message: 'The voice model returned no audio.' }, 502);
   } catch (error) {
     const message = String((error as Error).message || error).slice(0, 140);
     console.error('[tts] ' + message);

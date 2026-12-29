@@ -2,7 +2,7 @@
    Syncs progress/settings only. Uploaded files, generated reels (ss:set:*),
    reports (ss:reports) and typed-topic history (ss:past) never leave this device. */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential, onAuthStateChanged, signOut, deleteUser, reauthenticateWithPopup } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential, onAuthStateChanged, signOut, deleteUser, reauthenticateWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, initializeFirestore, doc, getDoc, setDoc, deleteDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { initProfiles, renderProfileSection, deletePublicProfile } from './profiles.js';
 
@@ -175,6 +175,32 @@ async function doDeleteAccount() {
     setStatus('Could not delete the account. Check your connection and try again.');
   }
 }
+
+// Email and password, for students who do not use a Google account.
+function emailError(e) {
+  const code = (e && e.code) || '';
+  if (code === 'auth/invalid-email') return 'That email address does not look right.';
+  if (code === 'auth/email-already-in-use') return 'This email already has an account. Sign in instead.';
+  if (code === 'auth/weak-password') return 'Use at least 6 characters for the password.';
+  if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') return 'Wrong email or password.';
+  if (code === 'auth/user-not-found') return 'No account with this email yet. Create one.';
+  if (code === 'auth/too-many-requests') return 'Too many tries. Wait a minute, then try again.';
+  if (code === 'auth/network-request-failed') return 'Check your connection and try again.';
+  return 'Could not sign in. Check your connection and try again.';
+}
+window.__ssEmailSignIn = async (email, password) => {
+  try {
+    await signInWithEmailAndPassword(auth, String(email || '').trim(), String(password || ''));
+    return null;
+  } catch (e) { return emailError(e); }
+};
+window.__ssEmailSignUp = async (email, password, name) => {
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, String(email || '').trim(), String(password || ''));
+    if (name && cred && cred.user) { try { await updateProfile(cred.user, { displayName: String(name).slice(0, 40) }); } catch (e) {} }
+    return null;
+  } catch (e) { return emailError(e); }
+};
 
 window.__ssSignIn = doSignIn;
 window.__ssUser = () => auth.currentUser;

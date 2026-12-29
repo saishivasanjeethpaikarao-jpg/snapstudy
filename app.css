@@ -751,3 +751,11 @@ button.chip2:active{transform:scale(.97)}
 .reel[data-style] .stage .vboard svg{width:100%;height:auto;display:block;overflow:visible}
 .reel[data-style] .vboard svg text[fill="#12203b"]{fill:#dbe7fb}
 .reel[data-style] .vboard svg text[fill="#5c667a"]{fill:#93a7c4}
+
+/* Visual-first card: the drawing owns the frame, and the only words are a
+   short line. The script belongs to the voice, not the screen. */
+.reel[data-style] .stage{min-height:54vh}
+.reel[data-style] .stage .vboard,.reel[data-style] .stage .vdraw{max-width:100%;width:100%}
+.reel[data-style] .stage .vboard svg,.reel[data-style] .stage .vdraw svg{max-height:48vh}
+.reel[data-style] .sc.sc1{font-size:26px;line-height:1.22;font-weight:800;letter-spacing:-.01em;max-width:20ch;margin:6px auto 0;text-align:center;color:#fff}
+.reel[data-style] .sc.sc1 .w{opacity:1}

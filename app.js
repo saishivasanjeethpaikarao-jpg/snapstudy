@@ -1140,7 +1140,7 @@ function buildReader(jumpTo){
   let h='<div class="bg"></div><div class="in">';
   if(r.type==='concept'&&r.scene&&Array.isArray(r.scene.pieces)&&r.scene.pieces.length<6&&!r.demo&&!r.widget&&typeof autoScene==='function'&&r.en&&r.en.script&&String(r.id||'').charAt(0)==='u')r.scene=null;
   if(r.type==='concept'&&!r.scene&&!r.demo&&!r.widget&&(!r.vis||r.vis.type==='concept'||r.vis.type==='code')&&typeof autoScene==='function'&&r.en&&r.en.script)r.scene=autoScene(r.title,r.en.script,r.vis&&r.vis.type==='code'?r.vis.code:null,r.keys);
-  if(r.type==='concept'){h+=`<div class="tag">Concept ${i+1}${styName?`<span class="stn">${esc(styName)}</span>`:''}</div><h2>${esc(r.title)}</h2>`+(r.widget?`<div class="pill"><button class="on" data-m="w">Watch</button><button data-m="t">Try it</button></div>`:'')+`<div class="stage">${r.scene?sceneHTML(r.scene,r.title):(r.demo?demoHTML(r.demo):visHTML(r.vis,!!sty,r))}</div>${r.scene?`<div class="sc sc1">${r.scene.steps?'<div class="scpath">'+r.scene.steps.map(st=>'<span class="scstep" data-t="'+st.t+'"><i></i>'+esc(st.label)+'</span>').join('')+'</div>':''}<span class="w1"></span></div>`:`<div class="sc">${esc(r.en.script).split(' ').map(w=>`<span class="w">${w} </span>`).join('')}</div>`}`+(!hasMp3(r)?'<div class="novoice">'+(r.en&&r.en.script&&voice?'Preparing voice\u2026':'Voice not available for this reel')+'</div>':'')+(r.id?`<div class="rail2"><button class="r2" data-share aria-label="Send this reel to a friend"><span class="ric">${ic('share',27)}</span></button><button class="r2${isSaved(lid(r.id))?' saved':''}" data-save="${lid(r.id)}" aria-label="Save this reel"><span class="ric">${ic('bm',27)}</span></button></div>`:'')}
+  if(r.type==='concept'){h+=`<div class="tag">Concept ${i+1}${styName?`<span class="stn">${esc(styName)}</span>`:''}</div><h2>${esc(r.title)}</h2>`+(r.widget?`<div class="pill"><button class="on" data-m="w">Watch</button><button data-m="t">Try it</button></div>`:'')+`<div class="stage">${r.scene?sceneHTML(r.scene,r.title):(r.demo?demoHTML(r.demo):visHTML(r.vis,!!sty,r))}</div>${r.scene?`<div class="sc sc1">${r.scene.steps?'<div class="scpath">'+r.scene.steps.map(st=>'<span class="scstep" data-t="'+st.t+'"><i></i>'+esc(st.label)+'</span>').join('')+'</div>':''}<span class="w1"></span></div>`:`<div class="sc sc1">${esc(shortLine(r)).split(' ').map(w=>`<span class="w">${w} </span>`).join('')}</div>`}`+(!hasMp3(r)?'<div class="novoice">'+(r.en&&r.en.script&&voice?'Preparing voice\u2026':'Voice not available for this reel')+'</div>':'')+(r.id?`<div class="rail2"><button class="r2" data-share aria-label="Send this reel to a friend"><span class="ric">${ic('share',27)}</span></button><button class="r2${isSaved(lid(r.id))?' saved':''}" data-save="${lid(r.id)}" aria-label="Save this reel"><span class="ric">${ic('bm',27)}</span></button></div>`:'')}
   else{const o=r.en.options,retried=retryMap()[r.id];h+=`<div class="tag">Quick check${retried?' <span class="retrytag">&middot; retrying</span>':''}</div><h2>${esc(r.en.question)}</h2>`+(r.code?`<div class="qcode">${esc(r.code)}</div>`:'')+o.map((x,k)=>`<button class="opt" data-k="${k}">${esc(x)}</button>`).join('')+`<div class="ex">${esc(r.en.explain||'')}</div><div class="lock">Answer to continue</div>`}
   h+=`<button class="rep" data-rep="${i}">Report a mistake</button></div>`+(i===0?'<div class="hint">Swipe up for the next reel. Tap to pause, double-tap to like, hold to freeze.</div>':'');
   s.innerHTML=h;F.appendChild(s);hydrateVis(s);fitStage(s);
@@ -1199,6 +1199,21 @@ function ttsFor(r,s,i){const txt=((r.en&&r.en.script)||'').trim();if(!txt)return
  ttsGet(txt).then(u=>{const lbl=s&&s.querySelector('.novoice');
   if(!u){if(speakOnDevice(txt)){if(lbl)lbl.remove();return}if(lbl)lbl.textContent='Voice not available for this reel';return}
   if(cur!==i||R[cur]!==r)return;if(lbl)lbl.remove();au.playbackRate=speed;au.onloadedmetadata=null;au.onerror=null;au.src=u;au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}});if(s)s.__scTTS=true})}
+// A reel card shows a few words, not its script. The script is what the voice
+// says; on screen only a short line names the idea.
+function shortLine(r){
+ const v=(r&&r.vis)||{};
+ if(v.keyword)return String(v.keyword).slice(0,42);
+ if(v.type==='diagram'&&Array.isArray(v.nodes)&&v.nodes.length){
+  const n=v.nodes[0];const t=(typeof n==='string')?n:(n&&n.t);
+  if(t)return String(t).slice(0,42);
+ }
+ if(v.type==='process'&&Array.isArray(v.items)&&v.items.length)return String(v.items[0]).slice(0,42);
+ if(v.type==='comparison'&&v.a)return String(v.a).slice(0,42);
+ const t=String((r&&r.title)||'').trim();
+ return t.split(/\s+/).slice(0,5).join(' ');
+}
+
 function fitStage(s){const st=s&&s.querySelector('.stage');if(!st)return;const d=st.querySelector('.demo,.wid');if(!d)return;d.style.transform='';const sw=st.clientWidth,sh=st.clientHeight,dw=d.offsetWidth,dh=d.offsetHeight;if(!sw||!sh||!dw||!dh)return;const k=Math.min(1.14,sw/dw,sh/dh);if(k<0.995)d.style.transform='scale('+k.toFixed(3)+')'}
 window.addEventListener('resize',()=>{document.querySelectorAll('.reel.cr').forEach(fitStage)});
 function play(i){clearInterval(wt);clearInterval(dt);wt=null;dt=null;wtState=null;dtState=null;tapPaused=false;au.pause();stopSpeak();const F=feed(),s=F.children[i];if(!s||i>=R.length)return;const r=R[i];cur=i;

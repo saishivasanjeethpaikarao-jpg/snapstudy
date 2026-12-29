@@ -402,6 +402,13 @@
   gap: 6px;
   overflow: visible;
   pointer-events: auto;
+  /* a soft HUD behind the chips so the board does not show through them */
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(253, 251, 242, 0.86);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(18, 32, 59, 0.08);
 }
 
 .ex-hud-path::-webkit-scrollbar {

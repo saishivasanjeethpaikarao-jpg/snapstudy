@@ -485,10 +485,27 @@ async function parseTxt(file){
  if(!paras.length)throw new Error('This file looks empty.');
  return parasToCards(paras,'Part');
 }
+// One signed token per install. It is not a login; it lets the server count
+// this device's AI use instead of trusting an id the client can rotate.
+let SS_TOKEN='';
+async function ssToken(){
+ if(SS_TOKEN)return SS_TOKEN;
+ const cached=store.get('ss:token','');
+ if(cached){SS_TOKEN=cached;return SS_TOKEN}
+ try{
+  const res=await fetch('api/session',{method:'POST'});
+  if(res.ok){const d=await res.json();if(d&&d.token){SS_TOKEN=d.token;store.set('ss:token',d.token)}}
+ }catch(e){}
+ return SS_TOKEN;
+}
+
 async function aiPost(body,timeoutMs){
  const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),timeoutMs||75000);
  try{
-  const res=await fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:ctrl.signal});
+  const token=await ssToken();
+  const headers={'content-type':'application/json'};
+  if(token)headers['x-ss-token']=token;
+  const res=await fetch('api/generate',{method:'POST',headers,body:JSON.stringify(body),signal:ctrl.signal});
   const d=await res.json().catch(()=>({}));
   return {ok:res.ok,status:res.status,d:d||{}};
  }catch(e){return {ok:false,status:0,d:{error:'busy'}}}
@@ -511,6 +528,7 @@ async function aiPostRetry(body,timeoutMs){
  for(let i=1;i<=tries;i++){
   last=await aiPost(body,timeoutMs);
   const err=(last.d&&last.d.error)||'';
+  if(last.status===429||err==='rate_limited'){AI_RETRY='';return {ok:false,d:last.d,reason:'limited'}}
   const busy=!last.ok&&(last.status===0||last.status===503||last.status===429||err==='busy');
   const unreadable=!last.ok&&!busy;
   if(last.ok&&last.d&&(Array.isArray(last.d.cards)||last.d.text!==undefined)){AI_RETRY='';return {ok:true,d:last.d,reason:''}}
@@ -521,7 +539,13 @@ async function aiPostRetry(body,timeoutMs){
  AI_RETRY='';
  return {ok:false,d:last.d,reason:reason};
 }
-function aiBusyRetry(file,reason){
+function aiBusyRetry(file,reason,detail){
+ if(reason==='limited'){
+  const words=(detail&&detail.message)||'This device has made its reels for today.';
+  setMsg('#parseMsg',esc(words)+' <button class="btn s" id="aiRetry" style="margin-top:10px">Try again</button>');
+  const b=$('#aiRetry');if(b)b.onclick=()=>{setMsg('#parseMsg','');handleFile(file)};
+  return;
+ }
  const msg=reason==='unreadable'
   ?'Gemma answered with something we could not read. <button class="btn s" id="aiRetry" style="margin-top:10px">Try again</button>'
   :'Gemma is busy right now. <button class="btn s" id="aiRetry" style="margin-top:10px">Try again</button>';
@@ -564,6 +588,7 @@ async function handleFile(file){
    if(!r.ok||!Array.isArray(r.d.cards)){
     if(r.reason==='cap'&&cards.length)break;
     if(r.reason==='cap')throw new Error('cap');
+    if(r.reason==='limited'){const e=new Error('limited');e.detail=r.d;throw e}
     throw new Error(r.reason==='busy'?'busy':'ai');
    }
    if(!cards.length&&r.d.style)STYLE=r.d.style;
@@ -576,6 +601,7 @@ async function handleFile(file){
   showMaker(cards.slice(0,40),name,quiz.slice(0,5),undefined,STYLE);
  }catch(e){aiStopCounter();$('#upSteps').hidden=true;
   if(e&&e.message==='cap')setMsg('#parseMsg','Today\'s free AI limit is reached. It resets tomorrow; the built-in course and your saved reels keep working.');
+  else if(e&&e.message==='limited')aiBusyRetry(file,'limited',e.detail);
   else if(e&&e.message==='busy')aiBusyRetry(file,'busy');
   else if(e&&e.message==='ai')aiBusyRetry(file,'unreadable');
   else{const m=String((e&&e.message)||'');

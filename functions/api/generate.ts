@@ -1,3 +1,5 @@
+import { take, clientIp, limited } from './_limit';
+import { verify as verifySession } from './session';
 // Cloudflare Pages Function: POST /api/generate
 //
 // Two modes, one endpoint, so the browser has a single place to talk to:
@@ -8,6 +10,11 @@
 // .dev.vars for local runs). It never leaves the server and never appears in a URL.
 
 type Env = {
+  NVIDIA_API_KEY?: string;
+  NVIDIA_MODEL?: string;
+  SS_TOKEN_SECRET?: string;
+  SNAPSTUDY_DB?: unknown;
+  DB?: unknown;
   GEMMA_API_KEY?: string;
   GEMMA_MODEL_PRIMARY?: string;
   GEMMA_MODEL_FALLBACK?: string;
@@ -356,6 +363,52 @@ function outOfTime(started: number, budgetMs?: number): boolean {
 }
 
 // Text request with model failover.
+// The last link in the chain: NVIDIA NIM speaks the OpenAI chat shape, so its
+// answer is reshaped into the same GenerateResponse the Gemma path returns.
+// Inactive until NVIDIA_API_KEY exists on the deployment.
+const NIM_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const NIM_DEFAULT_MODEL = 'meta/llama-3.3-70b-instruct';
+
+async function nimOnce(options: {
+  env: Env;
+  instruction: string;
+  jsonMode: boolean;
+  maxOutputTokens?: number;
+  attemptMs?: number;
+}): Promise<GenerateResponse> {
+  const key = (options.env.NVIDIA_API_KEY || '').trim();
+  if (!key) throw new GemmaError('unavailable', 'no NVIDIA key');
+  const model = (options.env.NVIDIA_MODEL || NIM_DEFAULT_MODEL).trim();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), options.attemptMs || ATTEMPT_MS);
+  try {
+    const res = await fetch(NIM_URL, {
+      method: 'POST',
+      signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: options.instruction }],
+        temperature: 0.6,
+        max_tokens: options.maxOutputTokens || 1200,
+        ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+      }),
+    });
+    if (res.status === 429) throw new GemmaError('busy', 'nvidia busy');
+    if (res.status === 401 || res.status === 403) throw new GemmaError('key_rejected', 'nvidia key rejected');
+    if (!res.ok) throw new GemmaError('unavailable', 'nvidia ' + res.status);
+    const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const text = body && body.choices && body.choices[0] && body.choices[0].message ? body.choices[0].message.content || '' : '';
+    if (!text.trim()) throw new GemmaError('unusable', 'nvidia empty');
+    return { candidates: [{ content: { parts: [{ text }] } }] };
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') throw new GemmaError('busy', 'nvidia timeout');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function askText(options: {
   env: Env;
   apiKey: string;
@@ -387,6 +440,22 @@ async function askText(options: {
         if (failure.kind === 'key_rejected') throw failure;
         if (failure.kind === 'busy') await sleep(roundBackoff(round));
       }
+    }
+  }
+
+  // Gemma is out of patience for this request: hand the same prompt to NIM.
+  if ((options.env.NVIDIA_API_KEY || '').trim()) {
+    try {
+      return await nimOnce({
+        env: options.env,
+        instruction: options.instruction,
+        jsonMode: options.jsonMode,
+        maxOutputTokens: options.maxOutputTokens,
+        attemptMs: options.attemptMs,
+      });
+    } catch (error) {
+      const failure = error as GemmaError;
+      if (failure.kind !== 'unusable') lastError = failure;
     }
   }
 
@@ -1079,6 +1148,23 @@ async function appReelResponse(options: {
 
 export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
   const { request, env } = context;
+
+  // Abuse control. A signed client token is not a user identity, but it names
+  // one install, so the limits below can count it and a client cannot rotate a
+  // bare id. A visitor without a token still gets one lesson's worth of calls.
+  const headerToken = request.headers.get('x-ss-token') || '';
+  const session = headerToken ? await verifySession(env, headerToken) : null;
+  const who = session && session.id ? String(session.id) : '';
+  const ip = clientIp(request);
+
+  const shortWindow = await take(env, who ? 'tok-min' : 'ip-min', who || ip, who ? 10 : 6, 600);
+  if (!shortWindow.ok) {
+    return limited(shortWindow, who ? 'That is a lot of reels at once.' : 'That is a lot of reels at once. Give it a few minutes.');
+  }
+  const dayWindow = await take(env, who ? 'tok-day' : 'ip-day', who || ip, who ? 80 : 20, 86400);
+  if (!dayWindow.ok) {
+    return limited(dayWindow, 'This device has made its reels for today.');
+  }
 
   let payload: {
     mode?: string;

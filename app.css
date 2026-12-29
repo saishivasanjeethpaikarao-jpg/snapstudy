@@ -744,3 +744,10 @@ button.chip2:active{transform:scale(.97)}
 .reel[data-style] .vdraw .drt{fill:var(--d,#cfe3ff);font-family:var(--fi,'Inter',sans-serif);font-size:5.4px;font-weight:700;opacity:0;animation:drFill .4s ease-out forwards}
 @keyframes drIn{to{stroke-dashoffset:0}}
 @keyframes drFill{to{opacity:1}}
+
+/* Board scenes were drawn for a light board; in the dark card palette their
+   ink would vanish, so lift the two ink colours the scenes use. */
+.reel[data-style] .stage .vboard{width:100%;max-width:340px;margin:0 auto}
+.reel[data-style] .stage .vboard svg{width:100%;height:auto;display:block;overflow:visible}
+.reel[data-style] .vboard svg text[fill="#12203b"]{fill:#dbe7fb}
+.reel[data-style] .vboard svg text[fill="#5c667a"]{fill:#93a7c4}

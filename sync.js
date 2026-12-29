@@ -69,7 +69,7 @@ function renderCard(u) {
     cardTop.innerHTML = `
       <div class="card">
         <h3>Sign in</h3>
-        <p>Sign in with Google to back up your progress and pick up on any device. Your files and reels stay on this device; file text goes to Google only to write reels.</p>
+        <p>Sign in with Google to back up your progress and pick up on any device. A photo or file you upload goes to Google (Gemma), which reads it and writes the reels; your saved reels stay on this device.</p>
         <button class="btn" id="ssSignIn" style="width:100%;margin-top:8px">Sign in with Google</button>
       </div>`;
     document.getElementById('ssSignIn').onclick = doSignIn;

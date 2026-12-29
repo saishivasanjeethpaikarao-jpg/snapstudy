@@ -420,7 +420,7 @@ async function parsePdf(file){
  const pages=[];
  for(let p=1;p<=pdf.numPages;p++){const pg=await pdf.getPage(p);const tc=await pg.getTextContent();
   const t=tc.items.map(it=>it.str).join(' ').replace(/\s+/g,' ').trim();if(t)pages.push(t)}
- if(!pages.length)throw new Error('No text found in this PDF. Scanned files and images are not supported (no OCR).');
+ if(!pages.length)throw new Error('No text found in this PDF. For a scanned page, upload a photo of it instead.');
  const chunks=chunkParas(pages,500).slice(0,40);
  return chunks.map((c,i)=>({title:'Page part '+(i+1)+': '+c.slice(0,50).trim()+(c.length>50?'…':''),script:c}));
 }
@@ -510,7 +510,7 @@ async function handleFile(file){
   const name=file.name.replace(/\.[^.]+$/,'');
   const chunks=chunkForAI(raw);
   $('#upSteps').hidden=true;
-  setMsg('#parseMsg','<span class="spin"></span>Writing your reels\u2026 <span id="aiProg"></span><br><small>The file\'s text goes to Google (free tier) to write the reels. The file itself never leaves this device.</small>');
+  setMsg('#parseMsg','<span class="spin"></span>Writing your reels\u2026 <span id="aiProg"></span><br><small>The photo or file goes to Google (Gemma), which reads it and writes the reels.</small>');
   const cards=[];let quiz=[];
   const busyT=setTimeout(()=>{const box=$('#parseMsg');if(box&&!cards.length)box.innerHTML='<div class="msg"><span class="spin"></span>Gemma is busy, retrying\u2026</div>'},9000);
   for(let i=0;i<chunks.length;i++){
@@ -1237,7 +1237,7 @@ function wireObEmail(){
  const box=$('#obEmailBox'),err=$('#obEmErr'),go=$('#obEmGo'),nw=$('#obEmNew'),nmW=$('#obNmWrap');
  const say=t=>{if(err)err.textContent=t||''};
  const busy=b=>{if(go){go.disabled=b;go.textContent=b?'Please wait\u2026':'Sign in'}if(nw)nw.disabled=b};
- tg.onclick=()=>{box.hidden=!box.hidden;tg.textContent=box.hidden?'Use email and password instead':'Use Google instead';if(!box.hidden){const f=$('#obEm');if(f)f.focus()}};
+ tg.onclick=()=>{box.hidden=!box.hidden;tg.style.display=box.hidden?'inline-flex':'none';if(!box.hidden){const f=$('#obEm');if(f)f.focus()}};
  go.onclick=async()=>{
   const em=(($('#obEm')||{}).value||'').trim(),pw=(($('#obPw')||{}).value||'');
   say('');
@@ -1295,7 +1295,7 @@ function renderOb(back){
  const s=OB[obi];
  const body=$('#obBody');
  if(s.auth){
-  body.innerHTML=`<div class="authart"><img class="obimg" src="icons/icon-192.png" alt=""><i class="ring"></i></div><h2>Snapstudy</h2><p>Study anything, one reel at a time. Sign in to keep your streaks and progress and pick up on any device.</p><div id="obAuth"></div><p class="note" style="text-align:center;margin-top:14px">Your files stay on this device. Only their text goes to Google to write reels.</p>`;
+  body.innerHTML=`<div class="authart"><img class="obimg" src="icons/icon-192.png" alt=""><i class="ring"></i></div><h2>Snapstudy</h2><p>Study anything, one reel at a time. Sign in to keep your streaks and progress and pick up on any device.</p><div id="obAuth"></div><p class="note" style="text-align:center;margin-top:14px">Your photo or file goes to Google (Gemma), which reads it and writes the reels. Saved reels stay on this device.</p>`;
   renderObAuth();
   if(window.__ssUser&&window.__ssUser())setTimeout(()=>obAfterAuth(window.__ssUser()),0);
  }else if(s.acct){

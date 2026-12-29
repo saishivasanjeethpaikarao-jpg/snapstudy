@@ -1072,8 +1072,8 @@ function buildReader(jumpTo){
  $('#chTitle').textContent=CUST?CUST.title:('Chapter '+(CHI+1)+': '+CH.short);
  const sty=(CUST&&CUST.style)||'',styName=sty?(STYLE_LABEL[sty]||''):'';
  R.forEach((r,i)=>{const p=pal[i%pal.length],s=document.createElement('section');s.className='reel';
- if(r.type==='concept'&&!hasMp3(r)&&r.vis&&(r.vis.type==='video'||r.vis.type==='image')&&r.en&&r.en.script)r.vis={type:'concept'};
- if(r.type==='concept'&&r.vis&&(r.vis.type==='video'||r.vis.type==='image'))s.classList.add('immersive');if(r.type==='concept')s.classList.add('cr');if(sty)s.dataset.style=sty;else s.style.cssText=`--a:${p[0]};--b:${p[1]};--c:${p[2]};--d:${p[3]}`;
+ if(r.type==='concept'&&!hasMp3(r)&&r.vis&&(r.vis.type==='video'||(r.vis.type==='image'&&!sty))&&r.en&&r.en.script)r.vis={type:'concept'};
+ if(r.type==='concept'&&r.vis&&(r.vis.type==='video'||(r.vis.type==='image'&&!sty)))s.classList.add('immersive');if(r.type==='concept')s.classList.add('cr');if(sty)s.dataset.style=sty;else s.style.cssText=`--a:${p[0]};--b:${p[1]};--c:${p[2]};--d:${p[3]}`;
   let h='<div class="bg"></div><div class="in">';
   if(r.type==='concept'&&r.scene&&Array.isArray(r.scene.pieces)&&r.scene.pieces.length<6&&!r.demo&&!r.widget&&typeof autoScene==='function'&&r.en&&r.en.script&&String(r.id||'').charAt(0)==='u')r.scene=null;
   if(r.type==='concept'&&!r.scene&&!r.demo&&!r.widget&&(!r.vis||r.vis.type==='concept'||r.vis.type==='code')&&typeof autoScene==='function'&&r.en&&r.en.script)r.scene=autoScene(r.title,r.en.script,r.vis&&r.vis.type==='code'?r.vis.code:null,r.keys);

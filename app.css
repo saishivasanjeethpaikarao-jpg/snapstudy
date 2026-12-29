@@ -784,3 +784,7 @@ button.chip2:active{transform:scale(.97)}
 
 .reel.vb .novoice{display:none}
 .reel.vb .rep{position:absolute;left:0;right:0;bottom:34px;z-index:6;margin:0 auto;opacity:.55}
+
+/* The wordmark reads as one lockup with the app icon, not a picture beside a label. */
+.brand{display:flex;align-items:center;gap:7px}
+.brand .brandicon{width:24px;height:24px;border-radius:6px;object-fit:cover;flex:none;display:block}

@@ -97,7 +97,7 @@ window.addEventListener('popstate',()=>{
  if(top.kind==='tab'){if(curTab!==top.prev)setTab(top.prev,true);return}
 });
 function show(id,fromPop){document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==id);const v=document.getElementById(id);if(v)v.scrollTop=0;if(!fromPop&&id!=='main')navPush({kind:'view',id})}
-function brandHTML(){return `<div class="brand"><span>${esc(APP.name)}</span></div>`}
+function brandHTML(){return `<div class="brand"><img class="brandicon" src="icons/icon-512.png" alt="" width="24" height="24"><span>${esc(APP.name)}</span></div>`}
 function setTab(t,fromPop){const prev=curTab;curTab=t;document.querySelectorAll('.tabpage').forEach(p=>p.hidden=p.id!=='tab-'+t);
  document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
  if(t==='chat')refreshQuota();if(t==='library')renderLibrary();if(t==='profile')renderReports();

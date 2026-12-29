@@ -9,7 +9,7 @@
 
   var state = {
     open: false,
-    phase: 'compose', // compose | loading | board | check | error
+    phase: 'compose', // compose | loading | board | error
     topic: '',
     language: 'en',
     imageBase64: '',
@@ -18,25 +18,30 @@
     imagePreviewUrl: '',
     explanation: null,
     isMock: false,
-    stepIndex: 0,
+    // On the continuous whiteboard, revealedCount = how many steps are drawn on the board (never erased!)
+    revealedCount: 0,
+    showCheck: false,
+    selectedStep: -1,
+    zoom: 1,
     playing: false,
     playTimer: null,
+    beatTimers: [],
     speakOn: false,
     answered: null,
     errorTitle: '',
     errorNext: '',
-    stepReelState: 'idle', // idle | loading | ready | error
-    stepReel: null,
-    stepReelError: '',
-    touchStartX: 0,
+    reelByStep: {}, // { [idx]: { status: 'loading'|'ready'|'error', reel, error } }
     viewEl: null,
+    headEl: null,
     bodyEl: null,
     titleEl: null,
     counterEl: null,
+    zoomPillEl: null,
+    zoomValEl: null,
+    boardViewportEl: null,
+    boardSurfaceEl: null,
+    dockEl: null,
     abortCtrl: null,
-    beatTimers: [],
-    isSpeaking: false,
-    visitedSteps: {},
   };
 
   function el(tag, attrs, children) {
@@ -61,19 +66,15 @@
   }
 
   function clearBeatTimers() {
-    if (state.beatTimers && state.beatTimers.length) {
-      state.beatTimers.forEach(function (id) {
-        clearInterval(id);
-        clearTimeout(id);
-      });
-      state.beatTimers = [];
-    }
-    state.isSpeaking = false;
+    state.beatTimers.forEach(function (id) {
+      clearInterval(id);
+      clearTimeout(id);
+    });
+    state.beatTimers = [];
   }
 
   function stopAutoPlay() {
     state.playing = false;
-    clearBeatTimers();
     if (state.playTimer) {
       clearInterval(state.playTimer);
       state.playTimer = null;
@@ -85,7 +86,7 @@
       try {
         window.speechSynthesis.cancel();
       } catch (e) {
-        // ignore speech cancel errors
+        // ignore
       }
     }
   }
@@ -100,7 +101,7 @@
       u.rate = 0.98;
       window.speechSynthesis.speak(u);
     } catch (e) {
-      // ignore speech errors
+      // ignore
     }
   }
 
@@ -131,8 +132,7 @@
           var canvas = document.createElement('canvas');
           canvas.width = w;
           canvas.height = h;
-          var ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
           var dataUrl = canvas.toDataURL('image/jpeg', 0.82);
           resolve({
             dataUrl: dataUrl,
@@ -171,8 +171,8 @@
     var ns = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 64 64');
-    svg.setAttribute('width', '50');
-    svg.setAttribute('height', '50');
+    svg.setAttribute('width', '46');
+    svg.setAttribute('height', '46');
     svg.setAttribute('aria-hidden', 'true');
 
     function shape(tag, attrs) {
@@ -183,33 +183,24 @@
       return n;
     }
 
-    // Soft shoulders
     svg.appendChild(shape('path', { d: 'M14 62 Q32 46 50 62 Z', fill: '#0071e3' }));
-    // Hair back
     svg.appendChild(shape('circle', { cx: '32', cy: '29', r: '18', fill: '#1e293b' }));
-    // Face
     svg.appendChild(shape('circle', { cx: '32', cy: '31', r: '14', fill: '#f8d2b4' }));
-    // Hair fringe
     svg.appendChild(shape('path', { d: 'M18 27 Q24 14 38 16 Q46 18 46 27 Q36 21 18 27 Z', fill: '#1e293b' }));
-    // Cheeks
     svg.appendChild(shape('circle', { cx: '24', cy: '34', r: '2.5', fill: '#f59e9e', opacity: '0.65' }));
     svg.appendChild(shape('circle', { cx: '40', cy: '34', r: '2.5', fill: '#f59e9e', opacity: '0.65' }));
-    // Blinking eyes
-    var le = shape('ellipse', { cx: '27', cy: '30', rx: '2', ry: '2.4', fill: '#12203b', class: 'ex-eye' });
-    var re = shape('ellipse', { cx: '37', cy: '30', rx: '2', ry: '2.4', fill: '#12203b', class: 'ex-eye' });
-    svg.appendChild(le);
-    svg.appendChild(re);
-    // Mouth (animates when speaking)
-    var mouth = speaking
-      ? shape('ellipse', { cx: '32', cy: '38', rx: '3.6', ry: '2.6', fill: '#12203b', class: 'ex-mouth' })
-      : shape('path', { d: 'M27 37 Q32 41 37 37', fill: 'none', stroke: '#12203b', 'stroke-width': '2', 'stroke-linecap': 'round' });
-    svg.appendChild(mouth);
+    svg.appendChild(shape('ellipse', { cx: '27', cy: '30', rx: '2', ry: '2.4', fill: '#12203b', class: 'ex-eye' }));
+    svg.appendChild(shape('ellipse', { cx: '37', cy: '30', rx: '2', ry: '2.4', fill: '#12203b', class: 'ex-eye' }));
+    svg.appendChild(
+      speaking
+        ? shape('ellipse', { cx: '32', cy: '38', rx: '3.6', ry: '2.5', fill: '#12203b', class: 'ex-mouth' })
+        : shape('path', { d: 'M27 37 Q32 41 37 37', fill: 'none', stroke: '#12203b', 'stroke-width': '2', 'stroke-linecap': 'round' })
+    );
 
-    var wrap = el('div', { class: 'ex-avatar-wrap' + (speaking ? ' speaking' : '') }, [
+    return el('div', { class: 'ex-avatar-wrap' + (speaking ? ' speaking' : '') }, [
       bubbleText ? el('span', { class: 'ex-avatar-bubble', text: bubbleText }) : null,
       el('div', { class: 'ex-avatar-ring' }, [el('div', { class: 'ex-avatar-inner' }, [svg])]),
     ]);
-    return wrap;
   }
 
   function buildHandCircle(label) {
@@ -224,19 +215,122 @@
     svg.appendChild(path);
 
     return el('div', { class: 'ex-vis-keyword' }, [
-      el('span', { class: 'ex-circle-wrap' }, [
-        svg,
-        el('span', { text: label }),
-      ]),
+      el('span', { class: 'ex-circle-wrap' }, [svg, el('span', { text: label })]),
     ]);
   }
 
-  function renderVisual(vis) {
-    var wrap = el('div', { class: 'ex-vis' });
-    if (!vis) {
-      wrap.appendChild(el('div', { class: 'ex-vis-keyword', text: 'Key idea' }));
-      return wrap;
+  function svgEl(tag, attrs, text) {
+    var n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        n.setAttribute(k, String(attrs[k]));
+      });
     }
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  function buildTopicDiagram(step) {
+    var hay = ((step.heading || '') + ' ' + (step.board || '') + ' ' + (step.say || '') + ' ' + (state.topic || '')).toLowerCase();
+    var svg = svgEl('svg', { viewBox: '0 0 340 165', class: 'ex-diagram-svg', 'aria-label': step.heading || 'Diagram' });
+
+    // 1. Torchlight / straight vs slanted beam diagram
+    if (/torch|flashlight|beam|slant|angle|concentrat/.test(hay)) {
+      // Left: straight down beam
+      svg.appendChild(svgEl('rect', { x: 64, y: 12, width: 22, height: 34, rx: 4, fill: '#12203b' }));
+      svg.appendChild(svgEl('polygon', { points: '66,46 84,46 102,130 48,130', fill: '#ffd84d', opacity: '0.45' }));
+      svg.appendChild(svgEl('ellipse', { cx: 75, cy: 132, rx: 28, ry: 9, fill: '#ef4444', opacity: '0.45', stroke: '#d64545', 'stroke-width': 2 }));
+      svg.appendChild(svgEl('text', { x: 75, y: 156, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Straight: hot spot'));
+      // Divider
+      svg.appendChild(svgEl('line', { x1: 168, y1: 18, x2: 168, y2: 150, stroke: '#cbd5e1', 'stroke-dasharray': '4 4', 'stroke-width': 1.5 }));
+      // Right: slanted beam
+      svg.appendChild(svgEl('g', { transform: 'rotate(-36 226 32)' }, []));
+      var tilted = svgEl('rect', { x: 206, y: 14, width: 22, height: 34, rx: 4, fill: '#12203b', transform: 'rotate(-36 217 31)' });
+      svg.appendChild(tilted);
+      svg.appendChild(svgEl('polygon', { points: '222,42 238,31 322,128 202,128', fill: '#ffd84d', opacity: '0.32' }));
+      svg.appendChild(svgEl('ellipse', { cx: 262, cy: 132, rx: 58, ry: 10, fill: '#60a5fa', opacity: '0.32', stroke: '#0071e3', 'stroke-width': 2 }));
+      svg.appendChild(svgEl('text', { x: 260, y: 156, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Slanted: spreads wide'));
+      return svg;
+    }
+
+    // 2. Earth tilt / seasons / sun rays diagram
+    if (/season|tilt|earth|june|december|sun|orbit|hemisphere/.test(hay)) {
+      // Sun on left
+      svg.appendChild(svgEl('circle', { cx: 52, cy: 84, r: 28, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2.5 }));
+      svg.appendChild(svgEl('text', { x: 52, y: 89, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#7a5200' }, 'Sun'));
+      // Rays
+      [56, 74, 92, 110].forEach(function (y) {
+        svg.appendChild(svgEl('line', { x1: 88, y1: y, x2: 192, y2: y, stroke: '#f59e0b', 'stroke-width': 2.4, 'stroke-linecap': 'round', class: 'ex-stroke' }));
+      });
+      // Tilted Earth
+      svg.appendChild(svgEl('circle', { cx: 244, cy: 84, r: 42, fill: '#dbeafe', stroke: '#0071e3', 'stroke-width': 2.5, class: 'ex-stroke' }));
+      // Equator tilted
+      svg.appendChild(svgEl('line', { x1: 206, y1: 100, x2: 282, y2: 68, stroke: '#1e8e4e', 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
+      // 23.5 deg axis
+      svg.appendChild(svgEl('line', { x1: 222, y1: 24, x2: 266, y2: 144, stroke: '#d64545', 'stroke-width': 2.6, 'stroke-linecap': 'round', class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 248, y: 20, 'text-anchor': 'start', 'font-size': 11, 'font-weight': 700, fill: '#d64545' }, 'N (23.5° tilt)'));
+      svg.appendChild(svgEl('text', { x: 244, y: 158, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Direct rays hit the tilted half'));
+      return svg;
+    }
+
+    // 3. Photosynthesis / leaf / plant diagram
+    if (/photo|leaf|chlorophyll|stomata|glucose|plant/.test(hay)) {
+      svg.appendChild(svgEl('circle', { cx: 48, cy: 36, r: 18, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2 }));
+      svg.appendChild(svgEl('line', { x1: 68, y1: 44, x2: 122, y2: 70, stroke: '#f59e0b', 'stroke-width': 2.5, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('path', { d: 'M115 95 C135 45, 210 42, 238 88 C210 132, 135 130, 115 95 Z', fill: '#bbf7d0', stroke: '#1e8e4e', 'stroke-width': 2.5, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('line', { x1: 116, y1: 94, x2: 224, y2: 89, stroke: '#166534', 'stroke-width': 1.8 }));
+      svg.appendChild(svgEl('text', { x: 174, y: 94, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#14532d' }, 'Chlorophyll'));
+      svg.appendChild(svgEl('text', { x: 18, y: 110, 'font-size': 12, 'font-weight': 700, fill: '#0071e3' }, 'H₂O + CO₂ →'));
+      svg.appendChild(svgEl('text', { x: 244, y: 92, 'font-size': 12, 'font-weight': 700, fill: '#d64545' }, '→ O₂ + Glucose'));
+      svg.appendChild(svgEl('text', { x: 170, y: 152, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 600, fill: '#48566e' }, 'Light energy turns water and CO₂ into food'));
+      return svg;
+    }
+
+    // 4. Ohm's law / electric circuit diagram
+    if (/ohm|circuit|volt|current|resist|amp/.test(hay)) {
+      svg.appendChild(svgEl('rect', { x: 64, y: 28, width: 212, height: 96, rx: 10, fill: 'none', stroke: '#12203b', 'stroke-width': 2.6, class: 'ex-stroke' }));
+      // Battery on left
+      svg.appendChild(svgEl('rect', { x: 52, y: 60, width: 24, height: 32, fill: '#fff' }));
+      svg.appendChild(svgEl('line', { x1: 50, y1: 68, x2: 78, y2: 68, stroke: '#0071e3', 'stroke-width': 3 }));
+      svg.appendChild(svgEl('line', { x1: 56, y1: 82, x2: 72, y2: 82, stroke: '#0071e3', 'stroke-width': 3 }));
+      svg.appendChild(svgEl('text', { x: 26, y: 80, 'font-size': 13, 'font-weight': 700, fill: '#0071e3' }, 'V'));
+      // Resistor on top
+      svg.appendChild(svgEl('rect', { x: 132, y: 16, width: 76, height: 24, fill: '#fff' }));
+      svg.appendChild(svgEl('polyline', { points: '132,28 142,16 154,40 166,16 178,40 190,16 202,40 208,28', fill: 'none', stroke: '#d64545', 'stroke-width': 2.6, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 170, y: 58, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#d64545' }, 'Resistor (R)'));
+      svg.appendChild(svgEl('text', { x: 170, y: 148, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#12203b' }, 'Current I = V ÷ R'));
+      return svg;
+    }
+
+    // 5. Generic concept sketch (drawn nodes + arrows for ANY topic!)
+    var items =
+      step.visual && Array.isArray(step.visual.items) && step.visual.items.length >= 2
+        ? step.visual.items.slice(0, 3)
+        : [step.heading || 'Idea', step.highlight || 'Key point'];
+    var gap = 300 / items.length;
+    items.forEach(function (label, i) {
+      var cx = 20 + gap * i + gap / 2;
+      var bx = Math.max(8, cx - 48);
+      var bw = Math.min(96, 332 - bx);
+      var fill = i === items.length - 1 ? '#fff4c2' : '#e8f1fd';
+      var stroke = i === items.length - 1 ? '#f59e0b' : '#0071e3';
+      svg.appendChild(svgEl('rect', { x: bx, y: 44, width: bw, height: 64, rx: 14, fill: fill, stroke: stroke, 'stroke-width': 2.2, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: bx + bw / 2, y: 80, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#12203b' }, String(label).slice(0, 14)));
+      if (i < items.length - 1) {
+        var nx = 20 + gap * (i + 1) + gap / 2 - 48;
+        svg.appendChild(svgEl('line', { x1: bx + bw + 3, y1: 76, x2: nx - 3, y2: 76, stroke: '#12203b', 'stroke-width': 2.2, class: 'ex-stroke' }));
+        svg.appendChild(svgEl('polygon', { points: (nx - 3) + ',76 ' + (nx - 10) + ',71 ' + (nx - 10) + ',81', fill: '#12203b' }));
+      }
+    });
+    return svg;
+  }
+
+  function renderVisual(vis, step) {
+    var wrap = el('div', { class: 'ex-vis' });
+    if (step) {
+      wrap.appendChild(buildTopicDiagram(step));
+    }
+    if (!vis) return wrap;
     if (vis.type === 'process' && Array.isArray(vis.items)) {
       var flow = el('div', { class: 'ex-vis-list' });
       vis.items.forEach(function (item, i) {
@@ -265,17 +359,18 @@
       return wrap;
     }
     if (vis.type === 'comparison') {
-      var comp = el('div', { class: 'ex-vis-comp' }, [
-        el('div', { class: 'ex-vis-col' }, [
-          el('strong', { text: vis.a || 'Before' }),
-          el('div', { text: (vis.left || []).join(' · ') }),
-        ]),
-        el('div', { class: 'ex-vis-col alt' }, [
-          el('strong', { text: vis.b || 'After' }),
-          el('div', { text: (vis.right || []).join(' · ') }),
-        ]),
-      ]);
-      wrap.appendChild(comp);
+      wrap.appendChild(
+        el('div', { class: 'ex-vis-comp' }, [
+          el('div', { class: 'ex-vis-col' }, [
+            el('strong', { text: vis.a || 'Before' }),
+            el('div', { text: (vis.left || []).join(' · ') }),
+          ]),
+          el('div', { class: 'ex-vis-col alt' }, [
+            el('strong', { text: vis.b || 'After' }),
+            el('div', { text: (vis.right || []).join(' · ') }),
+          ]),
+        ])
+      );
       return wrap;
     }
     if (vis.type === 'formula') {
@@ -301,9 +396,33 @@
     return wrap;
   }
 
+  function clearImage() {
+    if (state.imagePreviewUrl && state.imagePreviewUrl.indexOf('blob:') === 0) {
+      try {
+        URL.revokeObjectURL(state.imagePreviewUrl);
+      } catch (e) {
+        // ignore
+      }
+    }
+    state.imageBase64 = '';
+    state.imageMime = '';
+    state.imageName = '';
+    state.imagePreviewUrl = '';
+  }
+
+  function applyZoom(next) {
+    state.zoom = Math.max(0.55, Math.min(1.3, Math.round(next * 100) / 100));
+    if (state.boardSurfaceEl) {
+      state.boardSurfaceEl.style.transform = 'scale(' + state.zoom + ')';
+      state.boardSurfaceEl.style.width = (100 / state.zoom).toFixed(1) + '%';
+    }
+    if (state.zoomValEl) state.zoomValEl.textContent = Math.round(state.zoom * 100) + '%';
+  }
+
   function requestExplanation(opts) {
     stopAutoPlay();
     stopSpeech();
+    clearBeatTimers();
     opts = opts || {};
 
     if (!state.topic.trim() && !state.imageBase64) {
@@ -317,8 +436,6 @@
     if (state.abortCtrl) state.abortCtrl.abort();
     state.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     state.phase = 'loading';
-    state.stepReelState = 'idle';
-    state.stepReel = null;
     render();
 
     fetch('/api/explain', {
@@ -335,11 +452,14 @@
       }),
     })
       .then(function (res) {
-        return res.json().catch(function () {
-          return {};
-        }).then(function (data) {
-          return { ok: res.ok, status: res.status, data: data };
-        });
+        return res
+          .json()
+          .catch(function () {
+            return {};
+          })
+          .then(function (data) {
+            return { ok: res.ok, data: data };
+          });
       })
       .then(function (result) {
         if (!result.ok || !result.data || !result.data.explanation) {
@@ -351,13 +471,16 @@
         }
         state.explanation = result.data.explanation;
         state.isMock = Boolean(result.data.mock);
-        state.stepIndex = 0;
-        state.visitedSteps = { 0: true };
+        state.revealedCount = 1;
+        state.showCheck = false;
+        state.selectedStep = -1;
         state.answered = null;
+        state.reelByStep = {};
+        state.zoom = 1;
         state.phase = 'board';
         render();
-        var first = state.explanation.steps[0];
-        if (first) speakText(first.say);
+        // Start auto-writing step 1 on the board!
+        animateActiveSection(0);
       })
       .catch(function (err) {
         if (err && err.name === 'AbortError') return;
@@ -368,12 +491,10 @@
       });
   }
 
-  function turnStepIntoReel(step) {
+  function turnStepIntoReel(step, idx) {
     stopAutoPlay();
-    state.stepReelState = 'loading';
-    state.stepReel = null;
-    state.stepReelError = '';
-    render();
+    state.reelByStep[idx] = { status: 'loading', reel: null, error: '' };
+    renderBoardOnly();
 
     var text = [step.heading, step.board, step.say].filter(Boolean).join('. ');
     fetch('/api/generate', {
@@ -382,96 +503,410 @@
       body: JSON.stringify({ mode: 'reel', text: text }),
     })
       .then(function (res) {
-        return res.json().catch(function () {
-          return {};
-        }).then(function (data) {
-          return { ok: res.ok, data: data };
-        });
+        return res
+          .json()
+          .catch(function () {
+            return {};
+          })
+          .then(function (data) {
+            return { ok: res.ok, data: data };
+          });
       })
       .then(function (result) {
         if (!result.ok || (!result.data.reel && !result.data.cards)) {
-          state.stepReelState = 'error';
-          state.stepReelError =
-            (result.data && result.data.message) || 'Gemma is busy right now. Tap Try again.';
-          render();
+          state.reelByStep[idx] = {
+            status: 'error',
+            reel: null,
+            error: (result.data && result.data.message) || 'Gemma is busy right now.',
+          };
+          renderBoardOnly();
           return;
         }
-        state.stepReelState = 'ready';
-        state.stepReel = result.data.reel || {
-          title: step.heading,
-          cards: result.data.cards || [],
-          quiz: result.data.quiz || [],
+        state.reelByStep[idx] = {
+          status: 'ready',
+          reel: result.data.reel || {
+            title: step.heading,
+            cards: result.data.cards || [],
+            quiz: result.data.quiz || [],
+          },
+          error: '',
         };
-        render();
+        renderBoardOnly();
       })
       .catch(function () {
-        state.stepReelState = 'error';
-        state.stepReelError = 'Could not reach /api/generate right now.';
-        render();
+        state.reelByStep[idx] = {
+          status: 'error',
+          reel: null,
+          error: 'Could not reach /api/generate right now.',
+        };
+        renderBoardOnly();
       });
   }
 
-  function goStep(nextIdx) {
+  function writeNextOnBoard() {
     if (!state.explanation) return;
-    stopSpeech();
     clearBeatTimers();
+    stopSpeech();
     var total = state.explanation.steps.length;
-    state.stepReelState = 'idle';
-    state.stepReel = null;
-    if (nextIdx < 0) nextIdx = 0;
-    if (nextIdx >= total) {
+    if (state.revealedCount < total) {
+      state.revealedCount += 1;
+      renderBoardOnly();
+      animateActiveSection(state.revealedCount - 1);
+    } else if (!state.showCheck) {
       stopAutoPlay();
-      state.phase = 'check';
-      render();
-      return;
+      state.showCheck = true;
+      renderBoardOnly();
+      updateDock(false, 'Your turn!', state.explanation.check.question);
+      var checkEl = document.getElementById('exCheckSection');
+      if (checkEl && checkEl.scrollIntoView) {
+        checkEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }
-    state.stepIndex = nextIdx;
-    state.visitedSteps[nextIdx] = true;
-    render();
-    speakText(state.explanation.steps[nextIdx].say);
   }
 
-  function togglePlay() {
+  function toggleAutoWrite() {
     if (state.playing) {
       stopAutoPlay();
-      render();
+      updateDockControls();
       return;
     }
     state.playing = true;
-    render();
+    updateDockControls();
     state.playTimer = setInterval(function () {
       if (!state.explanation || state.phase !== 'board') {
         stopAutoPlay();
         return;
       }
-      if (state.stepIndex + 1 >= state.explanation.steps.length) {
+      if (state.showCheck) {
         stopAutoPlay();
-        state.phase = 'check';
-        render();
-      } else {
-        goStep(state.stepIndex + 1);
+        updateDockControls();
+        return;
       }
-    }, 5200);
+      writeNextOnBoard();
+    }, 4800);
   }
 
-  function clearImage() {
-    if (state.imagePreviewUrl) {
-      try {
-        URL.revokeObjectURL(state.imagePreviewUrl);
-      } catch (e) {
-        // ignore
+  function animateActiveSection(idx) {
+    if (!state.explanation) return;
+    var step = state.explanation.steps[idx];
+    if (!step) return;
+
+    var secEl = document.getElementById('exStepSection-' + idx);
+    if (secEl && secEl.scrollIntoView) {
+      secEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    speakText(step.say);
+    updateDock(true, 'Drawing...', step.say);
+
+    var typedSpan = document.getElementById('exTyped-' + idx);
+    var liveLine = document.getElementById('exLiveLine-' + idx);
+    if (typedSpan && liveLine) {
+      var fullBoard = step.board || '';
+      var boardResult = highlightSentence(fullBoard, step.highlight);
+      var charIdx = 0;
+      var boardInterval = setInterval(function () {
+        charIdx = Math.min(fullBoard.length, charIdx + 2);
+        typedSpan.textContent = fullBoard.slice(0, charIdx);
+        if (charIdx >= fullBoard.length) {
+          clearInterval(boardInterval);
+          if (liveLine.parentNode) {
+            liveLine.parentNode.replaceChild(boardResult.node, liveLine);
+          }
+        }
+      }, 24);
+      state.beatTimers.push(boardInterval);
+    }
+
+    var wordSpans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
+    var wordIdx = 0;
+    var wordInterval = setInterval(function () {
+      if (wordIdx < wordSpans.length) {
+        wordSpans[wordIdx].classList.add('on');
+        wordIdx += 1;
+      } else {
+        clearInterval(wordInterval);
+        updateDock(
+          false,
+          idx === state.explanation.steps.length - 1 ? 'Check next!' : 'Keep going?',
+          step.say,
+          true
+        );
+      }
+    }, 155);
+    state.beatTimers.push(wordInterval);
+  }
+
+  function updateDock(speaking, bubbleText, captionText, allLit) {
+    if (!state.dockEl) return;
+    var avatarHost = state.dockEl.querySelector('.ex-dock-avatar');
+    if (avatarHost) {
+      avatarHost.innerHTML = '';
+      avatarHost.appendChild(buildTutorAvatar(speaking, bubbleText));
+    }
+    var karaoke = state.dockEl.querySelector('.ex-karaoke');
+    if (karaoke && typeof captionText === 'string' && !allLit) {
+      karaoke.innerHTML = '';
+      captionText
+        .split(/\s+/)
+        .filter(Boolean)
+        .forEach(function (w, i) {
+          karaoke.appendChild(
+            el('span', { class: 'ex-kword', text: (i > 0 ? ' ' : '') + w })
+          );
+        });
+    } else if (karaoke && allLit) {
+      karaoke.querySelectorAll('.ex-kword').forEach(function (s) {
+        s.classList.add('on');
+      });
+    }
+    updateDockControls();
+  }
+
+  function updateDockControls() {
+    if (!state.dockEl || !state.explanation) return;
+    var playBtn = state.dockEl.querySelector('[data-act="play"]');
+    if (playBtn) playBtn.textContent = state.playing ? 'Pause' : 'Auto';
+    var nextBtn = state.dockEl.querySelector('[data-act="next"]');
+    if (nextBtn) {
+      if (state.showCheck) {
+        nextBtn.textContent = 'New topic';
+      } else if (state.revealedCount >= state.explanation.steps.length) {
+        nextBtn.textContent = 'Add quiz';
+      } else {
+        nextBtn.textContent = 'Next step';
       }
     }
-    state.imageBase64 = '';
-    state.imageMime = '';
-    state.imageName = '';
-    state.imagePreviewUrl = '';
+    var voiceBtn = state.dockEl.querySelector('[data-act="voice"]');
+    if (voiceBtn) voiceBtn.textContent = state.speakOn ? 'Voice On' : 'Voice Off';
   }
 
-  function renderCompose() {
+  function renderReelBox(step, idx) {
+    var entry = state.reelByStep[idx];
+    if (!entry) return null;
+    if (entry.status === 'loading') {
+      return el('div', { class: 'ex-reel-box' }, [
+        el('h4', { text: 'Turning this step into a reel…' }),
+      ]);
+    }
+    if (entry.status === 'error') {
+      return el('div', { class: 'ex-reel-box' }, [
+        el('h4', { text: 'Could not make the reel' }),
+        el('div', { style: 'font-size:12.5px;color:#ffd84d', text: entry.error }),
+        el('button', {
+          type: 'button',
+          class: 'ex-secondary',
+          text: 'Try again',
+          onClick: function () {
+            turnStepIntoReel(step, idx);
+          },
+        }),
+      ]);
+    }
+    var box = el('div', { class: 'ex-reel-box' }, [
+      el('h4', { text: entry.reel.title || step.heading }),
+    ]);
+    (entry.reel.cards || []).forEach(function (c, i) {
+      box.appendChild(
+        el('div', { class: 'ex-reel-mini' }, [
+          el('b', { text: 'Card ' + (i + 1) + (c.title ? ': ' + c.title : '') }),
+          el('span', { text: c.caption || c.script || '' }),
+        ])
+      );
+    });
+    box.appendChild(
+      el('button', {
+        type: 'button',
+        class: 'ex-secondary',
+        text: 'Hide reel',
+        onClick: function () {
+          delete state.reelByStep[idx];
+          renderBoardOnly();
+        },
+      })
+    );
+    return box;
+  }
+
+  function renderBoardOnly() {
+    if (!state.boardSurfaceEl || !state.explanation) return;
+    var exp = state.explanation;
+    state.counterEl.textContent =
+      Math.min(state.revealedCount, exp.steps.length) + ' / ' + exp.steps.length;
+
+    state.boardSurfaceEl.innerHTML = '';
+
+    // 1. Hero title written right on the unlimited dot-grid sheet
+    state.boardSurfaceEl.appendChild(
+      el('div', { class: 'ex-wb-hero' }, [
+        el('h2', { class: 'ex-wb-title', text: exp.title }),
+        state.isMock
+          ? el('span', { class: 'ex-mock-badge', text: 'Demo replay (no API key configured)' })
+          : null,
+      ])
+    );
+
+    // 2. Persistent Today's Path agenda (checkmarks fill in as steps are drawn!)
+    var agendaList = el('div', { class: 'ex-agenda-list' });
+    exp.steps.forEach(function (s, i) {
+      var drawn = i < state.revealedCount;
+      var active = i === state.revealedCount - 1 && !state.showCheck;
+      agendaList.appendChild(
+        el('button', {
+          type: 'button',
+          class: 'ex-path-item' + (active ? ' on' : drawn ? ' done' : ''),
+          text: (drawn && !active ? '✓ ' : String(i + 1) + '. ') + s.heading,
+          onClick: function () {
+            if (i >= state.revealedCount) {
+              state.revealedCount = i + 1;
+              renderBoardOnly();
+              animateActiveSection(i);
+            } else {
+              var target = document.getElementById('exStepSection-' + i);
+              if (target && target.scrollIntoView) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            }
+          },
+        })
+      );
+    });
+    state.boardSurfaceEl.appendChild(
+      el('div', { class: 'ex-agenda' }, [
+        el('span', { class: 'ex-agenda-label', text: "Today's path" }),
+        agendaList,
+      ])
+    );
+
+    // 3. Every revealed step STAYS ON THE BOARD (nothing erased!)
+    for (var i = 0; i < state.revealedCount && i < exp.steps.length; i++) {
+      (function (idx) {
+        var step = exp.steps[idx];
+        var isNewest = idx === state.revealedCount - 1 && !state.showCheck;
+        var isSelected = state.selectedStep === idx;
+
+        if (idx > 0) {
+          state.boardSurfaceEl.appendChild(
+            el('div', { class: 'ex-board-connector', text: '↓', 'aria-hidden': 'true' })
+          );
+        }
+
+        var boardResult = highlightSentence(step.board, step.highlight);
+        var lineNode = isNewest
+          ? el('p', { id: 'exLiveLine-' + idx, class: 'ex-board-line' }, [
+              el('span', { id: 'exTyped-' + idx, text: '' }),
+              el('span', { class: 'ex-pencil', text: '✏️', 'aria-hidden': 'true' }),
+            ])
+          : boardResult.node;
+
+        var sec = el(
+          'article',
+          {
+            id: 'exStepSection-' + idx,
+            class:
+              'ex-wb-section' +
+              (isNewest ? ' active' : ' checked') +
+              (isSelected ? ' selected' : ''),
+            onClick: function (ev) {
+              if (ev.target && ev.target.closest('button')) return;
+              state.selectedStep = state.selectedStep === idx ? -1 : idx;
+              renderBoardOnly();
+            },
+          },
+          [
+            el('span', { class: 'ex-wb-step-tag', text: 'Step ' + (idx + 1) }),
+            el('h3', { class: 'ex-step-heading', text: step.heading }),
+            lineNode,
+            boardResult.extraHighlight
+              ? el('span', { class: 'ex-takeaway-pill', text: boardResult.extraHighlight })
+              : null,
+            renderVisual(step.visual, step),
+            el('div', { class: 'ex-item-bar' }, [
+              el('button', {
+                type: 'button',
+                class: 'ex-item-btn',
+                text: 'Explain simpler',
+                onClick: function () {
+                  requestExplanation({ simpler: true, stepHeading: step.heading });
+                },
+              }),
+              el('button', {
+                type: 'button',
+                class: 'ex-item-btn reel',
+                text: 'Make a reel',
+                onClick: function () {
+                  turnStepIntoReel(step, idx);
+                },
+              }),
+            ]),
+            renderReelBox(step, idx),
+          ]
+        );
+        state.boardSurfaceEl.appendChild(sec);
+      })(i);
+    }
+
+    // 4. Final Quick Check written straight onto the same board!
+    if (state.showCheck && exp.check) {
+      state.boardSurfaceEl.appendChild(
+        el('div', { class: 'ex-board-connector', text: '↓', 'aria-hidden': 'true' })
+      );
+      var checkSec = el('article', { id: 'exCheckSection', class: 'ex-wb-section active' }, [
+        el('span', { class: 'ex-wb-step-tag', text: 'Quick check' }),
+        el('h3', { class: 'ex-step-heading', text: exp.check.question }),
+      ]);
+      exp.check.options.forEach(function (opt, oi) {
+        var cls = 'ex-opt';
+        if (state.answered !== null) {
+          if (oi === exp.check.answerIndex) cls += ' ok';
+          else if (oi === state.answered) cls += ' no';
+        }
+        checkSec.appendChild(
+          el('button', {
+            type: 'button',
+            class: cls,
+            disabled: state.answered !== null ? 'disabled' : null,
+            text: opt,
+            onClick: function () {
+              state.answered = oi;
+              renderBoardOnly();
+              var right = oi === exp.check.answerIndex;
+              updateDock(
+                false,
+                right ? 'Nice!' : 'Good try!',
+                exp.check.explanation,
+                true
+              );
+            },
+          })
+        );
+      });
+      if (state.answered !== null) {
+        var isRight = state.answered === exp.check.answerIndex;
+        checkSec.appendChild(
+          el(
+            'div',
+            {
+              class: 'ex-alert',
+              style: isRight ? 'background:#e9f8ef;color:#0d5b2f;border-color:#1e8e4e33' : '',
+            },
+            [
+              el('b', { text: isRight ? 'Got it!' : 'Not quite.' }),
+              el('span', { text: exp.check.explanation }),
+            ]
+          )
+        );
+      }
+      state.boardSurfaceEl.appendChild(checkSec);
+    }
+
+    applyZoom(state.zoom);
+  }
+
+  function renderCompose(container) {
     var input = el('textarea', {
       class: 'ex-textarea',
-      placeholder: "Type a topic or question (e.g., Why do seasons happen?)",
+      placeholder: 'Type a topic or question (e.g., Why do seasons happen?)',
       'aria-label': 'Topic or question',
     });
     input.value = state.topic;
@@ -479,11 +914,7 @@
       state.topic = input.value;
     });
 
-    var fileIn = el('input', {
-      type: 'file',
-      accept: 'image/*',
-      hidden: 'hidden',
-    });
+    var fileIn = el('input', { type: 'file', accept: 'image/*', hidden: 'hidden' });
     fileIn.addEventListener('change', function () {
       var file = fileIn.files && fileIn.files[0];
       if (!file) return;
@@ -504,35 +935,35 @@
         });
     });
 
-    var langEn = el('button', {
-      type: 'button',
-      class: state.language === 'en' ? 'on' : '',
-      text: 'English',
-      onClick: function () {
-        state.language = 'en';
-        render();
-      },
-    });
-    var langHi = el('button', {
-      type: 'button',
-      class: state.language === 'hinglish' ? 'on' : '',
-      text: 'Hinglish',
-      onClick: function () {
-        state.language = 'hinglish';
-        render();
-      },
-    });
-
     var card = el('div', { class: 'ex-composer' }, [
       el('h2', { text: 'Explain it live' }),
       el('p', {
         class: 'ex-sub',
-        text: 'Type a topic or snap a page. Gemma breaks it into short whiteboard steps, one idea at a time.',
+        text: 'One big whiteboard that keeps growing as your tutor draws each step live — zoom, scroll back, or turn any step into a reel.',
       }),
       input,
       el('div', { class: 'ex-row' }, [
         el('label', { class: 'ex-attach' }, ['Attach photo', fileIn]),
-        el('div', { class: 'ex-lang', role: 'group', 'aria-label': 'Language' }, [langEn, langHi]),
+        el('div', { class: 'ex-lang', role: 'group', 'aria-label': 'Language' }, [
+          el('button', {
+            type: 'button',
+            class: state.language === 'en' ? 'on' : '',
+            text: 'English',
+            onClick: function () {
+              state.language = 'en';
+              render();
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: state.language === 'hinglish' ? 'on' : '',
+            text: 'Hinglish',
+            onClick: function () {
+              state.language = 'hinglish';
+              render();
+            },
+          }),
+        ]),
       ]),
     ]);
 
@@ -558,7 +989,7 @@
       el('button', {
         type: 'button',
         class: 'ex-primary',
-        text: 'Explain it',
+        text: 'Start whiteboard lesson',
         onClick: function () {
           requestExplanation();
         },
@@ -580,360 +1011,8 @@
       );
     });
 
-    state.bodyEl.appendChild(card);
-    state.bodyEl.appendChild(chips);
-  }
-
-  function renderLoading() {
-    state.bodyEl.appendChild(
-      el('div', { class: 'ex-loading' }, [
-        buildTutorAvatar(true, 'Visualizing...'),
-        el('b', { text: 'Gemma is drawing your lesson…' }),
-        el('p', {
-          class: 'ex-sub',
-          text: 'Breaking it into short whiteboard steps. If busy, it retries automatically.',
-        }),
-        el('button', {
-          type: 'button',
-          class: 'ex-secondary',
-          text: 'Cancel',
-          onClick: function () {
-            if (state.abortCtrl) state.abortCtrl.abort();
-            state.phase = 'compose';
-            render();
-          },
-        }),
-      ])
-    );
-  }
-
-  function renderError() {
-    state.bodyEl.appendChild(
-      el('div', { class: 'ex-alert', role: 'alert' }, [
-        el('b', { text: state.errorTitle || 'Gemma is busy right now.' }),
-        el('span', { text: state.errorNext || 'Tap Try again in a moment.' }),
-        el('div', { class: 'ex-row' }, [
-          el('button', {
-            type: 'button',
-            class: 'ex-primary',
-            style: 'width:auto;padding:0 18px',
-            text: 'Try again',
-            onClick: function () {
-              requestExplanation();
-            },
-          }),
-          el('button', {
-            type: 'button',
-            class: 'ex-secondary',
-            text: 'Edit topic',
-            onClick: function () {
-              state.phase = 'compose';
-              render();
-            },
-          }),
-        ]),
-      ])
-    );
-  }
-
-  function renderStepReelBox(step) {
-    if (state.stepReelState === 'idle') return null;
-    if (state.stepReelState === 'loading') {
-      return el('div', { class: 'ex-reel-box' }, [
-        el('h3', { text: 'Turning this step into a reel…' }),
-      ]);
-    }
-    if (state.stepReelState === 'error') {
-      return el('div', { class: 'ex-reel-box' }, [
-        el('h3', { text: 'Could not make the reel' }),
-        el('div', { style: 'font-size:13px;color:#ffd84d', text: state.stepReelError }),
-        el('button', {
-          type: 'button',
-          class: 'ex-secondary',
-          text: 'Try again',
-          onClick: function () {
-            turnStepIntoReel(step);
-          },
-        }),
-      ]);
-    }
-    var box = el('div', { class: 'ex-reel-box' }, [
-      el('h3', { text: state.stepReel.title || step.heading }),
-    ]);
-    (state.stepReel.cards || []).forEach(function (c, i) {
-      box.appendChild(
-        el('div', { class: 'ex-reel-mini' }, [
-          el('b', { text: 'Card ' + (i + 1) + (c.title ? ': ' + c.title : '') }),
-          el('span', { text: c.caption || c.script || '' }),
-        ])
-      );
-    });
-    box.appendChild(
-      el('button', {
-        type: 'button',
-        class: 'ex-secondary',
-        text: 'Close reel',
-        onClick: function () {
-          state.stepReelState = 'idle';
-          state.stepReel = null;
-          render();
-        },
-      })
-    );
-    return box;
-  }
-
-  function renderBoard() {
-    clearBeatTimers();
-    var exp = state.explanation;
-    var step = exp.steps[state.stepIndex];
-    state.visitedSteps[state.stepIndex] = true;
-
-    // Compact "Today's Path" trail with checkmarks for visited steps
-    var path = el('div', { class: 'ex-path', 'aria-label': "Today's path" });
-    exp.steps.forEach(function (s, i) {
-      var isCurrent = i === state.stepIndex;
-      var isDone = Boolean(state.visitedSteps[i]) && !isCurrent;
-      path.appendChild(
-        el('button', {
-          type: 'button',
-          class: 'ex-path-item' + (isCurrent ? ' on' : isDone ? ' done' : ''),
-          text: (isDone ? '✓ ' : String(i + 1) + '. ') + s.heading,
-          onClick: function () {
-            goStep(i);
-          },
-        })
-      );
-    });
-    state.bodyEl.appendChild(path);
-
-    if (state.isMock) {
-      state.bodyEl.appendChild(
-        el('span', { class: 'ex-mock-badge', text: 'Demo replay (no API key configured)' })
-      );
-    }
-
-    // Live board text with character-by-character pencil tip animation
-    var boardResult = highlightSentence(step.board, step.highlight);
-    var liveBoardLine = el('p', { class: 'ex-board-line' });
-    var typedSpan = el('span', { text: '' });
-    var pencilSpan = el('span', { class: 'ex-pencil', text: '✏️', 'aria-hidden': 'true' });
-    liveBoardLine.appendChild(typedSpan);
-    liveBoardLine.appendChild(pencilSpan);
-
-    var extraChip = boardResult.extraHighlight
-      ? el('span', { class: 'ex-takeaway-pill', text: boardResult.extraHighlight })
-      : null;
-
-    var canvas = el('div', { class: 'ex-canvas' }, [
-      el('h3', { class: 'ex-step-heading', text: step.heading }),
-      liveBoardLine,
-      extraChip,
-      renderVisual(step.visual),
-    ]);
-
-    // Word-by-word karaoke caption strip + live animated tutor avatar
-    var words = (step.say || '').split(/\s+/).filter(Boolean);
-    var karaoke = el('div', { class: 'ex-karaoke' });
-    var wordSpans = words.map(function (w, idx) {
-      var sp = el('span', { class: 'ex-kword', text: (idx > 0 ? ' ' : '') + w });
-      karaoke.appendChild(sp);
-      return sp;
-    });
-
-    var avatarSlot = el('div', { style: 'flex:none' });
-    avatarSlot.appendChild(buildTutorAvatar(true, 'Drawing...'));
-
-    var strip = el('div', { class: 'ex-strip' }, [
-      state.topic.trim()
-        ? el('div', { class: 'ex-you-pill', text: 'You: ' + state.topic.trim() })
-        : null,
-      el('div', { class: 'ex-say' }, [avatarSlot, karaoke]),
-    ]);
-
-    // Animate board text character-by-character with pencil tip
-    var fullBoard = step.board || '';
-    var charIdx = 0;
-    var boardInterval = setInterval(function () {
-      charIdx = Math.min(fullBoard.length, charIdx + 2);
-      typedSpan.textContent = fullBoard.slice(0, charIdx);
-      if (charIdx >= fullBoard.length) {
-        clearInterval(boardInterval);
-        if (liveBoardLine.parentNode) {
-          liveBoardLine.parentNode.replaceChild(boardResult.node, liveBoardLine);
-        }
-      }
-    }, 28);
-    state.beatTimers.push(boardInterval);
-
-    // Animate word-by-word karaoke captions + avatar speaking state
-    var wordIdx = 0;
-    var wordInterval = setInterval(function () {
-      if (wordIdx < wordSpans.length) {
-        wordSpans[wordIdx].classList.add('on');
-        wordIdx += 1;
-      } else {
-        clearInterval(wordInterval);
-        avatarSlot.innerHTML = '';
-        avatarSlot.appendChild(
-          buildTutorAvatar(
-            false,
-            state.stepIndex === exp.steps.length - 1 ? 'Try the quiz!' : 'Ready for next?'
-          )
-        );
-      }
-    }, 185);
-    state.beatTimers.push(wordInterval);
-
-    var boardCard = el('div', { class: 'ex-board-card' }, [canvas, strip]);
-    boardCard.addEventListener(
-      'touchstart',
-      function (e) {
-        if (e.touches && e.touches[0]) state.touchStartX = e.touches[0].clientX;
-      },
-      { passive: true }
-    );
-    boardCard.addEventListener(
-      'touchend',
-      function (e) {
-        if (!e.changedTouches || !e.changedTouches[0]) return;
-        var dx = e.changedTouches[0].clientX - state.touchStartX;
-        if (Math.abs(dx) < 48) return;
-        if (dx < 0) goStep(state.stepIndex + 1);
-        else goStep(state.stepIndex - 1);
-      },
-      { passive: true }
-    );
-    state.bodyEl.appendChild(boardCard);
-
-    var controls = el('div', { class: 'ex-controls' }, [
-      el('button', {
-        type: 'button',
-        class: 'ex-secondary',
-        disabled: state.stepIndex === 0 ? 'disabled' : null,
-        text: 'Prev',
-        onClick: function () {
-          goStep(state.stepIndex - 1);
-        },
-      }),
-      el('button', {
-        type: 'button',
-        class: 'ex-secondary',
-        text: state.playing ? 'Pause' : 'Play',
-        onClick: togglePlay,
-      }),
-      el('button', {
-        type: 'button',
-        class: 'ex-primary',
-        style: 'min-height:44px;font-size:14px',
-        text: state.stepIndex === exp.steps.length - 1 ? 'Quiz' : 'Next',
-        onClick: function () {
-          goStep(state.stepIndex + 1);
-        },
-      }),
-    ]);
-    state.bodyEl.appendChild(controls);
-
-    var actions = el('div', { class: 'ex-actions' }, [
-      el('button', {
-        type: 'button',
-        text: 'Explain another way',
-        onClick: function () {
-          requestExplanation({ simpler: true, stepHeading: step.heading });
-        },
-      }),
-      el('button', {
-        type: 'button',
-        class: 'ex-make-reel',
-        text: 'Make a reel',
-        onClick: function () {
-          turnStepIntoReel(step);
-        },
-      }),
-      el('button', {
-        type: 'button',
-        text: state.speakOn ? 'Voice: On' : 'Voice: Off',
-        onClick: function () {
-          state.speakOn = !state.speakOn;
-          if (state.speakOn) speakText(step.say);
-          else stopSpeech();
-          render();
-        },
-      }),
-    ]);
-    state.bodyEl.appendChild(actions);
-
-    var reelBox = renderStepReelBox(step);
-    if (reelBox) state.bodyEl.appendChild(reelBox);
-  }
-
-  function renderCheck() {
-    var check = state.explanation.check;
-    var card = el('div', { class: 'ex-composer' }, [
-      el('span', {
-        style: 'font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#0071e3',
-        text: 'Quick check',
-      }),
-      el('h2', { style: 'font-size:20px', text: check.question }),
-    ]);
-
-    check.options.forEach(function (opt, i) {
-      var cls = 'ex-opt';
-      if (state.answered !== null) {
-        if (i === check.answerIndex) cls += ' ok';
-        else if (i === state.answered) cls += ' no';
-      }
-      card.appendChild(
-        el('button', {
-          type: 'button',
-          class: cls,
-          disabled: state.answered !== null ? 'disabled' : null,
-          text: opt,
-          onClick: function () {
-            state.answered = i;
-            render();
-          },
-        })
-      );
-    });
-
-    if (state.answered !== null) {
-      var right = state.answered === check.answerIndex;
-      card.appendChild(
-        el('div', { class: 'ex-alert', style: right ? 'background:#e9f8ef;color:#0d5b2f' : '' }, [
-          el('b', { text: right ? 'Got it!' : 'Not quite.' }),
-          el('span', { text: check.explanation }),
-        ])
-      );
-    }
-
-    card.appendChild(
-      el('div', { class: 'ex-row' }, [
-        el('button', {
-          type: 'button',
-          class: 'ex-secondary',
-          text: 'Back to steps',
-          onClick: function () {
-            state.phase = 'board';
-            render();
-          },
-        }),
-        el('button', {
-          type: 'button',
-          class: 'ex-primary',
-          style: 'flex:1;width:auto',
-          text: 'New explanation',
-          onClick: function () {
-            state.phase = 'compose';
-            state.explanation = null;
-            state.answered = null;
-            render();
-          },
-        }),
-      ])
-    );
-
-    state.bodyEl.appendChild(card);
+    container.appendChild(card);
+    container.appendChild(chips);
   }
 
   function render() {
@@ -942,29 +1021,128 @@
     if (!state.open) return;
 
     state.bodyEl.innerHTML = '';
-
-    if (state.phase === 'board' && state.explanation) {
-      state.titleEl.textContent = state.explanation.title;
-      state.counterEl.textContent =
-        'Step ' + (state.stepIndex + 1) + ' / ' + state.explanation.steps.length;
-      renderBoard();
-    } else if (state.phase === 'check' && state.explanation) {
-      state.titleEl.textContent = state.explanation.title;
-      state.counterEl.textContent = 'Check';
-      renderCheck();
-    } else if (state.phase === 'loading') {
-      state.titleEl.textContent = 'Explain it live';
-      state.counterEl.textContent = '';
-      renderLoading();
-    } else if (state.phase === 'error') {
-      state.titleEl.textContent = 'Explain it live';
-      state.counterEl.textContent = '';
-      renderError();
-    } else {
-      state.titleEl.textContent = 'Explain it live';
-      state.counterEl.textContent = '';
-      renderCompose();
+    if (state.dockEl) {
+      state.dockEl.remove();
+      state.dockEl = null;
     }
+
+    var isBoard = state.phase === 'board' && Boolean(state.explanation);
+    state.zoomPillEl.style.display = isBoard ? 'inline-flex' : 'none';
+
+    if (isBoard) {
+      state.titleEl.textContent = state.explanation.title;
+      state.boardSurfaceEl = el('div', { class: 'ex-board-surface' });
+      state.boardViewportEl = el('div', { class: 'ex-board-viewport' }, [state.boardSurfaceEl]);
+      state.bodyEl.appendChild(state.boardViewportEl);
+
+      // Persistent sticky bottom dock (avatar + karaoke captions + live controls)
+      state.dockEl = el('div', { class: 'ex-dock' }, [
+        el('div', { class: 'ex-dock-top' }, [
+          el('div', { class: 'ex-dock-avatar' }, [buildTutorAvatar(true, 'Drawing...')]),
+          el('div', { class: 'ex-karaoke' }),
+        ]),
+        el('div', { class: 'ex-dock-controls' }, [
+          el('button', {
+            type: 'button',
+            'data-act': 'play',
+            text: state.playing ? 'Pause' : 'Auto',
+            onClick: toggleAutoWrite,
+          }),
+          el('button', {
+            type: 'button',
+            'data-act': 'voice',
+            text: state.speakOn ? 'Voice On' : 'Voice Off',
+            onClick: function () {
+              state.speakOn = !state.speakOn;
+              if (!state.speakOn) stopSpeech();
+              else {
+                var cur = state.explanation.steps[Math.max(0, state.revealedCount - 1)];
+                if (cur) speakText(cur.say);
+              }
+              updateDockControls();
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'main',
+            'data-act': 'next',
+            text: 'Next step',
+            onClick: function () {
+              if (state.showCheck) {
+                stopAutoPlay();
+                stopSpeech();
+                clearBeatTimers();
+                state.phase = 'compose';
+                state.explanation = null;
+                render();
+              } else {
+                writeNextOnBoard();
+              }
+            },
+          }),
+        ]),
+      ]);
+      state.viewEl.appendChild(state.dockEl);
+      renderBoardOnly();
+      return;
+    }
+
+    state.titleEl.textContent = 'Explain it live';
+    state.counterEl.textContent = '';
+
+    var wrap = el('div', { class: 'ex-compose-wrap' });
+    if (state.phase === 'loading') {
+      wrap.appendChild(
+        el('div', { class: 'ex-loading' }, [
+          buildTutorAvatar(true, 'Visualizing...'),
+          el('b', { text: 'Setting up your whiteboard…' }),
+          el('p', {
+            class: 'ex-sub',
+            text: 'Planning the steps before drawing. If Gemma is busy, it retries automatically.',
+          }),
+          el('button', {
+            type: 'button',
+            class: 'ex-secondary',
+            text: 'Cancel',
+            onClick: function () {
+              if (state.abortCtrl) state.abortCtrl.abort();
+              state.phase = 'compose';
+              render();
+            },
+          }),
+        ])
+      );
+    } else if (state.phase === 'error') {
+      wrap.appendChild(
+        el('div', { class: 'ex-alert', role: 'alert' }, [
+          el('b', { text: state.errorTitle || 'Gemma is busy right now.' }),
+          el('span', { text: state.errorNext || 'Tap Try again in a moment.' }),
+          el('div', { class: 'ex-row' }, [
+            el('button', {
+              type: 'button',
+              class: 'ex-primary',
+              style: 'width:auto',
+              text: 'Try again',
+              onClick: function () {
+                requestExplanation();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              class: 'ex-secondary',
+              text: 'Edit topic',
+              onClick: function () {
+                state.phase = 'compose';
+                render();
+              },
+            }),
+          ]),
+        ])
+      );
+    } else {
+      renderCompose(wrap);
+    }
+    state.bodyEl.appendChild(wrap);
   }
 
   function openView() {
@@ -975,6 +1153,7 @@
   function closeView() {
     stopAutoPlay();
     stopSpeech();
+    clearBeatTimers();
     if (state.abortCtrl) state.abortCtrl.abort();
     state.open = false;
     render();
@@ -983,9 +1162,32 @@
   function buildOverlay() {
     state.titleEl = el('div', { class: 'ex-head-title', text: 'Explain it live' });
     state.counterEl = el('div', { class: 'ex-counter', text: '' });
-    state.bodyEl = el('div', { class: 'ex-body' });
+    state.zoomValEl = el('span', { class: 'ex-zoom-val', text: '100%' });
+    state.zoomPillEl = el(
+      'div',
+      { class: 'ex-zoom-pill', style: 'display:none', 'aria-label': 'Board zoom' },
+      [
+        el('button', {
+          type: 'button',
+          'aria-label': 'Zoom out',
+          text: '−',
+          onClick: function () {
+            applyZoom(state.zoom - 0.15);
+          },
+        }),
+        state.zoomValEl,
+        el('button', {
+          type: 'button',
+          'aria-label': 'Zoom in',
+          text: '+',
+          onClick: function () {
+            applyZoom(state.zoom + 0.15);
+          },
+        }),
+      ]
+    );
 
-    var head = el('div', { class: 'ex-head' }, [
+    state.headEl = el('div', { class: 'ex-head' }, [
       el('button', {
         type: 'button',
         class: 'ex-icon-btn',
@@ -994,13 +1196,25 @@
         onClick: closeView,
       }),
       state.titleEl,
+      state.zoomPillEl,
       state.counterEl,
     ]);
 
-    state.viewEl = el('div', { id: 'explainView', class: 'ex-view', hidden: 'hidden', role: 'dialog', 'aria-label': 'Explain it live' }, [
-      head,
-      state.bodyEl,
-    ]);
+    state.bodyEl = el('div', {
+      style: 'flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden',
+    });
+
+    state.viewEl = el(
+      'div',
+      {
+        id: 'explainView',
+        class: 'ex-view',
+        hidden: 'hidden',
+        role: 'dialog',
+        'aria-label': 'Explain it live',
+      },
+      [state.headEl, state.bodyEl]
+    );
     document.body.appendChild(state.viewEl);
   }
 
@@ -1012,7 +1226,7 @@
     var card = el('div', { id: 'explainEntryCard', class: 'card hero ex-entry' }, [
       el('h3', { text: 'Explain it live' }),
       el('p', {
-        text: 'Type a topic or snap a page and walk through short whiteboard steps, one idea at a time. Turn any step into a reel.',
+        text: 'Type a topic or snap a page and watch it draw live on one big zoomable whiteboard. Turn any step into a reel.',
       }),
       el('button', {
         type: 'button',

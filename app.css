@@ -680,3 +680,10 @@ button.chip2:active{transform:scale(.97)}
 .reel[data-style] .stage{min-height:44vh;display:flex;align-items:center;justify-content:center;margin:4px 0 2px}
 .reel[data-style] .tag{opacity:.92;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .reel[data-style] .stn{padding:2px 9px;border-radius:980px;background:rgba(255,255,255,.18);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;font-weight:700;opacity:.95}
+
+/* the drawn visual is the centrepiece of a styled card, not a small box under text */
+.reel[data-style] .stage .vis{width:100%;max-width:336px;margin:0 auto;gap:11px}
+.reel[data-style] .stage .vstep,.reel[data-style] .stage .vli{font-size:16.5px;padding:13px 15px;border-radius:16px}
+.reel[data-style] .stage .vc b{font-size:15px}
+.reel[data-style] .stage .vc span{font-size:14.5px}
+.reel[data-style] .stage .vf{font-size:27px;padding:16px 20px}

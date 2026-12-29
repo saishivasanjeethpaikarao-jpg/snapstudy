@@ -1040,7 +1040,7 @@
         // Auto mode ON by default for live teacher walkthrough!
         state.playing = true;
         render();
-        animateStepNode(0);
+        playIntroGreeting();
       })
       .catch(function (err) {
         if (err && err.name === 'AbortError') return;
@@ -1124,8 +1124,81 @@
     }, 1100);
   }
 
+  function buildIntroGreeting(title) {
+    var cleanTitle = (title || state.topic || 'this topic').replace(/[?!.]+$/, '').trim();
+    if (state.language === 'hinglish') {
+      return (
+        'Hi! Aaj hum ' +
+        cleanTitle +
+        ' samjhenge. Main isey step by step whiteboard pe draw karunga — kabhi bhi neeche pooch sakte ho. Chalo shuru karte hain!'
+      );
+    }
+    return (
+      "Hi! Today we're going to learn about " +
+      cleanTitle +
+      ". I'll draw it step by step on the whiteboard, and you can ask anything below anytime. Let's begin!"
+    );
+  }
+
+  function playIntroGreeting() {
+    if (!state.explanation) return;
+    clearBeatTimers();
+    state.currentStepIdx = -1;
+    state.boardTypingDone = true;
+    state.voiceDone = false;
+
+    // Frame the hero title cleanly at top of the whiteboard while greeting
+    requestAnimationFrame(function () {
+      reflowBoardLayout();
+      focusBox({ x: 48, y: 42, w: 440, h: 200 });
+    });
+
+    var intro = buildIntroGreeting(state.explanation.title);
+    updateDock(true, 'Welcome!', intro);
+
+    var wordSpans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
+    var started = false;
+    function goStepOne() {
+      if (started || state.phase !== 'board') return;
+      started = true;
+      state.voiceDone = true;
+      if (state.playing) {
+        state.advanceTimer = setTimeout(function () {
+          state.advanceTimer = null;
+          if (state.phase === 'board' && state.currentStepIdx === -1) {
+            animateStepNode(0);
+          }
+        }, 550);
+      } else {
+        updateDock(false, 'Ready!', intro, true);
+      }
+    }
+
+    var voiceStarted = speakSynced(intro, wordSpans, goStepOne);
+    if (!voiceStarted) {
+      var w = 0;
+      var iv = setInterval(function () {
+        if (w < wordSpans.length) {
+          wordSpans[w].classList.add('on');
+          w += 1;
+        } else {
+          clearInterval(iv);
+          goStepOne();
+        }
+      }, 220);
+      state.beatTimers.push(iv);
+    }
+  }
+
   function writeNextOnBoard() {
     if (!state.explanation) return;
+    // If user skips straight past intro greeting, begin animating Step 1
+    if (state.currentStepIdx === -1) {
+      clearBeatTimers();
+      stopSpeech();
+      animateStepNode(0);
+      return;
+    }
     clearBeatTimers();
     stopSpeech();
     var total = state.explanation.steps.length;

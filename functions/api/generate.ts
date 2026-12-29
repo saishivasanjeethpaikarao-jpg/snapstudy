@@ -655,6 +655,10 @@ type AppReel = { cards: AppCard[]; quiz: AppQuiz[]; style: string };
 // of the existing visual types fits.
 const REEL_STYLES = ['whiteboard_sketch', 'documentary', 'analogy_first', 'misconception', 'exam_drill'];
 
+// A closed vocabulary of drawn shapes. The model may only name one of these;
+// anything else becomes no glyph, so it can never invent a shape we cannot draw.
+const GLYPHS = ['sun', 'leaf', 'cell', 'circuit', 'drop', 'bulb', 'gear', 'book', 'person', 'arrow', 'flask', 'mountain'];
+
 const VIS_TYPES = ['diagram', 'image', 'list', 'process', 'comparison', 'formula', 'code', 'keyword', 'timeline', 'equation'];
 
 function cleanList(value: unknown, max: number, itemMax: number): string[] {
@@ -681,7 +685,22 @@ function sanitizeVis(raw: unknown): Record<string, unknown> | null {
   if (type === 'diagram') {
     // A drawn card: a few labelled nodes and the arrows between them. Anything
     // malformed is dropped and the card falls back to its text.
-    const nodes = cleanList(vis.nodes, 6, 40);
+    // A node is either a bare label or {t:"label", g:"glyph"}.
+    const nodes: Array<{ t: string; g: string }> = [];
+    for (const entry of Array.isArray(vis.nodes) ? vis.nodes : []) {
+      if (typeof entry === 'string') {
+        const t = cleanString(entry, 40);
+        if (t) nodes.push({ t, g: '' });
+        continue;
+      }
+      const node = asRecord(entry);
+      if (!node) continue;
+      const t = cleanString(node.t !== undefined ? node.t : node.label, 40);
+      if (!t) continue;
+      const g = cleanString(node.g !== undefined ? node.g : node.glyph, 16).toLowerCase();
+      nodes.push({ t, g: GLYPHS.indexOf(g) >= 0 ? g : '' });
+      if (nodes.length >= 6) break;
+    }
     if (nodes.length < 3) return null;
     const edges: [number, number][] = [];
     for (const entry of Array.isArray(vis.edges) ? vis.edges : []) {

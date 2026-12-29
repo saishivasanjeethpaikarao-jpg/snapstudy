@@ -787,8 +787,21 @@ const load=()=>{st=store.get(pkey(),{seen:0,a:{}})};
 const save=()=>store.set(pkey(),st);
 const pal=[['#2b1055','#7597de','#ff6ec7','#35d0ff'],['#134e5e','#71b280','#f7ff7a','#00c9ff'],['#42275a','#734b6d','#ff9a8b','#a18cd1'],['#0f2027','#2c5364','#43e97b','#38f9d7'],['#41295a','#2f0743','#f093fb','#f5576c'],['#1d2b64','#f8cdda','#ffd1ff','#6a82fb'],['#3a1c71','#d76d77','#ffaf7b','#5b86e5'],['#141e30','#243b55','#f7971e','#ffd200']];
 
+const GLYPH={
+ sun:'<circle cx="12" cy="12" r="4.4"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.2 5.2l1.9 1.9M16.9 16.9l1.9 1.9M18.8 5.2l-1.9 1.9M7.1 16.9l-1.9 1.9"/>',
+ leaf:'<path d="M5 19C5 10 12 4 19 4c0 7-6 15-14 15z"/><path d="M5 19C8 14 12 10 17 7"/>',
+ cell:'<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="3"/>',
+ circuit:'<path d="M4 8h5v8H4zM15 8h5v8h-5z"/><path d="M9 12h6"/><circle cx="12" cy="12" r="1.5"/>',
+ drop:'<path d="M12 3c0 0-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11z"/>',
+ bulb:'<circle cx="12" cy="9.5" r="5"/><path d="M9.5 17h5M10 20h4"/>',
+ gear:'<circle cx="12" cy="12" r="3.4"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/>',
+ book:'<path d="M4 5.5h7v13H4zM13 5.5h7v13h-7z"/><path d="M11 5.5v13"/>',
+ person:'<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20c1.4-3.4 3.7-5 6.5-5s5.1 1.6 6.5 5"/>',
+ arrow:'<path d="M4 12h13"/><path d="M13 7.5 18 12l-5 4.5"/>',
+ flask:'<path d="M9.5 3.5h5M10.5 3.5v5L5.5 18a2 2 0 0 0 1.8 3h9.4a2 2 0 0 0 1.8-3l-5-9.5v-5"/>',
+ mountain:'<path d="M3 19l5.5-9 3.5 5 3-4.5L21 19z"/>'};
 function diagramSVG(nodes,edges){
- const N=(nodes||[]).map(x=>String(x||'').slice(0,38)).filter(Boolean).slice(0,6);
+ const N=(nodes||[]).map(x=>{if(x&&typeof x==='object')return {t:String(x.t||x.label||'').slice(0,38),g:GLYPH[x.g]?x.g:''};return {t:String(x||'').slice(0,38),g:''};}).filter(x=>x.t).slice(0,6);
  if(N.length<3)return '';
  const bw=196,bh=44,gap=30,W=300,H=N.length*bh+(N.length-1)*gap+18;
  const pos=N.map((_,i)=>({x:(i%2?W-bw-10:10),y:9+i*(bh+gap)}));
@@ -798,9 +811,14 @@ function diagramSVG(nodes,edges){
  e.slice(0,8).forEach(p=>{const A=pos[p[0]],B=pos[p[1]],x1=A.x+bw/2,y1=A.y+(p[1]>p[0]?bh:0),x2=B.x+bw/2,y2=B.y+(p[1]>p[0]?0:bh);
   arrows+=`<path class="dga" marker-end="url(#dgah)" d="M${x1} ${y1} C ${x1} ${y1+(p[1]>p[0]?22:-22)}, ${x2} ${y2+(p[1]>p[0]?-22:22)}, ${x2} ${y2}"/>`;});
  let boxes='';
- N.forEach((t,i)=>{const q=pos[i];boxes+=`<g class="dgn" style="animation-delay:${(.12+i*.16).toFixed(2)}s"><rect x="${q.x}" y="${q.y}" width="${bw}" height="${bh}" rx="14"/><text x="${q.x+bw/2}" y="${q.y+bh/2+5}" text-anchor="middle">${esc(t)}</text></g>`;});
+ N.forEach((nd,i)=>{const q=pos[i],has=!!nd.g;
+  const tx=has?q.x+bw/2+14:q.x+bw/2;
+  boxes+=`<g class="dgn" style="animation-delay:${(.12+i*.16).toFixed(2)}s"><rect x="${q.x}" y="${q.y}" width="${bw}" height="${bh}" rx="14"/>`+
+   (has?`<g class="dgi" transform="translate(${q.x+12},${q.y+10})">${GLYPH[nd.g]}</g>`:'')+
+   `<text x="${tx}" y="${q.y+bh/2+5}" text-anchor="middle">${esc(nd.t)}</text></g>`;});
  return `<div class="vis vdg"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Diagram of this card"><defs><marker id="dgah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--d,#9fd0ff)"/></marker></defs>${arrows}${boxes}</svg></div>`;
 }
+
 function visHTML(v,draw){
  if(!v||!v.type)return '';
  if(v.type==='diagram'&&draw)return diagramSVG(v.nodes,v.edges);

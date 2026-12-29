@@ -722,3 +722,6 @@ button.chip2:active{transform:scale(.97)}
 .reel[data-style] .stage .vimg::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.06),rgba(0,0,0,.34)),linear-gradient(160deg,var(--a,#00000055),transparent 60%)}
 .reel[data-style] .stage .vimgcr{position:absolute;right:7px;bottom:5px;z-index:2;font-size:9px;color:rgba(255,255,255,.78);text-shadow:0 1px 3px rgba(0,0,0,.7)}
 .reel[data-style] .stage .vimgcap{display:none}
+
+/* node glyphs: line art in the card's palette, same stroke weight as the arrows */
+.reel[data-style] .vdg .dgi path,.reel[data-style] .vdg .dgi circle{fill:none;stroke:var(--c,#9fd0ff);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.95}

@@ -655,7 +655,7 @@ type AppReel = { cards: AppCard[]; quiz: AppQuiz[]; style: string };
 // of the existing visual types fits.
 const REEL_STYLES = ['whiteboard_sketch', 'documentary', 'analogy_first', 'misconception', 'exam_drill'];
 
-const VIS_TYPES = ['diagram', 'list', 'process', 'comparison', 'formula', 'code', 'keyword', 'timeline', 'equation'];
+const VIS_TYPES = ['diagram', 'image', 'list', 'process', 'comparison', 'formula', 'code', 'keyword', 'timeline', 'equation'];
 
 function cleanList(value: unknown, max: number, itemMax: number): string[] {
   if (!Array.isArray(value)) return [];
@@ -672,6 +672,12 @@ function sanitizeVis(raw: unknown): Record<string, unknown> | null {
   const type = cleanString(vis.type, 20).toLowerCase();
   if (VIS_TYPES.indexOf(type) === -1) return null;
 
+  if (type === 'image') {
+    // Only for a concrete, photographable subject the model can name in a few
+    // words. The picture itself comes from Wikimedia Commons, no key.
+    const q = cleanString(vis.q !== undefined ? vis.q : vis.query, 48);
+    return q ? { type, q } : null;
+  }
   if (type === 'diagram') {
     // A drawn card: a few labelled nodes and the arrows between them. Anything
     // malformed is dropped and the card falls back to its text.
@@ -825,6 +831,7 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
     '  {"type":"keyword","keyword":"one key term"} when one term is the idea',
     '  {"type":"formula","formula":"short formula","note":"what it means"} when the idea is a formula',
     '  {"type":"list","items":["point","point","point"]} only for genuinely parallel points, at most 3, each under 6 words',
+    '  {"type":"image","q":"two or three words naming a real thing"} ONLY when the card is about something you can photograph: a leaf, a cell, a plant, a machine, a place. Never for an abstract idea, a process, a relationship or a comparison; those get a diagram.',
     'The quiz:',
     '- exactly 1 question with exactly 4 options. "answer" is the 0-based index of the correct option.',
     '- It tests the single core idea of the reel, never a date, a name or trivia.',

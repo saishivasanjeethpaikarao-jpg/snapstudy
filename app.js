@@ -896,8 +896,9 @@ async function fetchImage(q){
   if(j&&j.src){IMG_CACHE[q]={src:j.src,lic:j.lic||'',art:j.art||'',from:j.from||''};return IMG_CACHE[q]}
  }catch(e){}
  try{
-  const u='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch='+encodeURIComponent(q)+'&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime&iiurlwidth=800';
-  const r=await fetch(u),j=await r.json();
+  const ctl=new AbortController(),tt=setTimeout(()=>ctl.abort(),3000);
+  const u='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch='+encodeURIComponent(q)+'&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime&iiurlwidth=900';
+  let r,j;try{r=await fetch(u,{signal:ctl.signal});j=await r.json()}finally{clearTimeout(tt)}
   const pages=Object.values((j.query&&j.query.pages)||{});
   for(const p of pages){const ii=p.imageinfo&&p.imageinfo[0];if(!ii)continue;
    if(!/^image\/(jpeg|png|webp)/.test(ii.mime||''))continue;

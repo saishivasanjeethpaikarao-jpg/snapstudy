@@ -528,10 +528,13 @@ function parseJsonLoose(raw: string): unknown {
       // Gemma sometimes wraps the whole answer in a one-item array; take the
       // object inside so the shape check sees the explanation it expects.
       if (Array.isArray(parsed)) {
-        const wrapper = parsed.find(
-          (item) => item && typeof item === 'object' && !Array.isArray(item) && 'explanation' in (item as Record<string, unknown>)
-        );
-        if (wrapper) return wrapper;
+        const objs = parsed.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) as Record<string, unknown>[];
+        const withExpl = objs.find((item) => 'explanation' in item);
+        if (withExpl) return withExpl;
+        // The usual shape is [{"title":"...","steps":[...]}].
+        const withSteps = objs.find((item) => 'steps' in item);
+        if (withSteps) return { explanation: withSteps };
+        if (objs.length) return { explanation: objs[0] };
       }
       return parsed;
     } catch {
@@ -819,7 +822,9 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     let checked = parsed ? validateExplanation(parsed, language) : { ok: false as const, problems: ['not JSON'] };
 
     if (!checked.ok) {
-      console.error('[gemma-explain] unreadable: ' + checked.problems.join('; ') + ' | raw: ' + firstRaw.slice(0, 1500));
+      const cand = (first as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ thought?: boolean; text?: string }> } }> }).candidates?.[0];
+      const parts = (cand && cand.content && cand.content.parts) || [];
+      console.error('[gemma-explain] unreadable: ' + checked.problems.join('; ') + ' | finish: ' + (cand && cand.finishReason) + ' | parts: ' + parts.map((x) => (x.thought ? 'thought:' : 'text:') + String(x.text || '').length).join(',') + ' | raw: ' + JSON.stringify(firstRaw.slice(0, 600)));
       const repair = await askWithOptionalImage({
         env,
         apiKey,

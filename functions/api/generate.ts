@@ -575,7 +575,7 @@ function validateReel(raw: unknown): ValidationResult {
     cards.push(first, middle, last);
   }
   for (const card of cards) {
-    if (card.script.length > 200) card.script = card.script.slice(0, 197).replace(/[\s,.;]+$/, '') + '.';
+    if (card.script.length > 300) card.script = card.script.slice(0, 297).replace(/[\s,.;]+$/, '') + '.';
     const vis = card.vis as Record<string, unknown> | undefined;
     if (vis && Array.isArray(vis.items) && vis.items.length > 3) vis.items = vis.items.slice(0, 3);
   }
@@ -792,14 +792,14 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
     head,
     'Return raw JSON only. No code fences, no prose before or after, no markdown.',
     'Exactly this shape, one object, every key present:',
-    '{"style":"whiteboard_sketch","cards":[{"title":"3-5 word heading","script":"one or two very short spoken sentences","vis":{"type":"list","items":["point","point"]}}],"quiz":[{"question":"one short question","options":["a","b","c","d"],"answer":0,"explain":"one short sentence"}]}',
+    '{"style":"whiteboard_sketch","cards":[{"title":"3-5 word heading","script":"two or three short spoken sentences that teach the point","vis":{"type":"list","items":["point","point"]}}],"quiz":[{"question":"one short question","options":["a","b","c","d"],"answer":0,"explain":"one short sentence"}]}',
     'How to write the cards:',
     '- Card 1 is the HOOK. Open with a question or a surprising claim about the topic. Never open with a definition.',
     '- One idea per card. Never two ideas in one card.',
     '- Every card carries something concrete: a metaphor, an analogy, or a real-world example a 14-year-old already knows.',
     '- Short sentences in plain student words. No textbook phrasing. Never reword the source sentence; say the same thing a different, simpler way.',
     '- The last card lands the point: what the student should remember.',
-    '- Each script is one short sentence, or two very short ones. 140 characters at most.',
+    '- Each script is two or three short sentences that explain the idea, not just name it. 300 characters at most.',
     '- Plain simple English. No markdown, no emoji, no numbering inside the text.',
     'How to choose the vis (it must serve the idea, not decorate it):',
     '  {"type":"process","items":["step 1","step 2","step 3"]} when the idea is a sequence',

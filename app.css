@@ -759,3 +759,12 @@ button.chip2:active{transform:scale(.97)}
 .reel[data-style] .stage .vboard svg,.reel[data-style] .stage .vdraw svg{max-height:48vh}
 .reel[data-style] .sc.sc1{font-size:26px;line-height:1.22;font-weight:800;letter-spacing:-.01em;max-width:20ch;margin:6px auto 0;text-align:center;color:#fff}
 .reel[data-style] .sc.sc1 .w{opacity:1}
+
+/* The card is never still: a slow drift on the drawing, a breathing field,
+   and the short line rises in. Fast motion would read as cheap. */
+@keyframes cardDrift{from{transform:scale(1) translate3d(0,0,0)}to{transform:scale(1.06) translate3d(-6px,-4px,0)}}
+@keyframes fieldBreathe{0%{opacity:.82;transform:scale(1)}50%{opacity:1;transform:scale(1.05)}100%{opacity:.82;transform:scale(1)}}
+@keyframes lineRise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.reel[data-style] .stage > *{animation:cardDrift var(--cdur,14s) ease-in-out both}
+.reel[data-style] .bg{animation:fieldBreathe 19s ease-in-out infinite}
+.reel[data-style] .sc.sc1{animation:lineRise .7s cubic-bezier(.2,.7,.2,1) both}

@@ -1198,7 +1198,7 @@ function ttsFor(r,s,i){const txt=((r.en&&r.en.script)||'').trim();if(!txt)return
  for(let j=i+1;j<=i+3&&j<R.length;j++){const n=R[j];if(n&&n.en&&n.en.script&&!hasMp3(n))ttsGet(n.en.script)}
  ttsGet(txt).then(u=>{const lbl=s&&s.querySelector('.novoice');
   if(!u){if(speakOnDevice(txt)){if(lbl)lbl.remove();return}if(lbl)lbl.textContent='Voice not available for this reel';return}
-  if(cur!==i||R[cur]!==r)return;if(lbl)lbl.remove();au.playbackRate=speed;au.onloadedmetadata=null;au.onerror=null;au.src=u;au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}});if(s)s.__scTTS=true})}
+  if(cur!==i||R[cur]!==r)return;if(lbl)lbl.remove();au.playbackRate=speed;au.onloadedmetadata=null;au.onerror=null;au.onended=()=>{if(cur===i)autoNext(i,150)};au.src=u;au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}});if(s)s.__scTTS=true})}
 // A reel card shows a few words, not its script. The script is what the voice
 // says; on screen only a short line names the idea.
 function shortLine(r){
@@ -1216,14 +1216,33 @@ function shortLine(r){
 
 function fitStage(s){const st=s&&s.querySelector('.stage');if(!st)return;const d=st.querySelector('.demo,.wid');if(!d)return;d.style.transform='';const sw=st.clientWidth,sh=st.clientHeight,dw=d.offsetWidth,dh=d.offsetHeight;if(!sw||!sh||!dw||!dh)return;const k=Math.min(1.14,sw/dw,sh/dh);if(k<0.995)d.style.transform='scale('+k.toFixed(3)+')'}
 window.addEventListener('resize',()=>{document.querySelectorAll('.reel.cr').forEach(fitStage)});
-function play(i){clearInterval(wt);clearInterval(dt);wt=null;dt=null;wtState=null;dtState=null;tapPaused=false;au.pause();stopSpeak();const F=feed(),s=F.children[i];if(!s||i>=R.length)return;const r=R[i];cur=i;
+let atT=null;
+// Hands-off playback: a reel moves on by itself when its voice ends, or after
+// a timed read of the script when no voice is available.
+function autoNext(i,ms){
+ clearTimeout(atT);
+ atT=setTimeout(()=>{
+  if(cur!==i)return;
+  const F=feed(),nx=F&&F.children[i+1];
+  if(nx)nx.scrollIntoView({behavior:'smooth',block:'start'});
+ },Math.max(2000,ms||0));
+}
+function speechMs(r){
+ const txt=String((r&&r.en&&r.en.script)||'').trim();
+ const words=txt?txt.split(/\s+/).length:8;
+ return Math.min(26000,Math.max(4000,words*430+900));
+}
+function play(i){clearTimeout(atT);clearInterval(wt);clearInterval(dt);wt=null;dt=null;wtState=null;dtState=null;tapPaused=false;au.pause();stopSpeak();const F=feed(),s=F.children[i];if(!s||i>=R.length)return;const r=R[i];cur=i;
  noteLast();
  if(r.type==='concept'){const ws=[...s.querySelectorAll('.w')];ws.forEach(w=>w.classList.remove('on'));
   const timerStart=ms=>{if(r.demo&&!r.__w)startDemo(s,r,Math.max(ms*Math.max(ws.length,1)/Math.max(nSteps(r.demo),1),1100));wtState={ws,n:0,step:ms/speed};const q=wtState;wt=setInterval(()=>{if(q.n<q.ws.length)q.ws[q.n++].classList.add('on');else{clearInterval(wt);if(wtState===q)wt=null}},ms/speed)};
+  const dur=speechMs(r);s.style.setProperty('--cdur',(dur/1000).toFixed(1)+'s');
   if(voice&&hasMp3(r)){
    au.playbackRate=speed;
-   au.onloadedmetadata=()=>timerStart(Math.max(au.duration-1.5,2)*1000/Math.max(ws.length,1));au.onerror=()=>timerStart(300);au.src='audio/'+vk+'/'+r.id+'.mp3';au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}timerStart(300)})
-  }else{timerStart(300);if(voice&&r.en&&r.en.script)ttsFor(r,s,i)}
+   au.onended=()=>{if(cur===i)autoNext(i,150)};
+   au.onloadedmetadata=()=>{timerStart(Math.max(au.duration-1.5,2)*1000/Math.max(ws.length,1));const ms=Math.max(2000,(au.duration/speed)*1000+250);s.style.setProperty('--cdur',(ms/1000).toFixed(1)+'s');autoNext(i,ms+150)};
+   au.onerror=()=>{timerStart(300);autoNext(i,dur)};au.src='audio/'+vk+'/'+r.id+'.mp3';au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}timerStart(300);autoNext(i,dur)})
+  }else{timerStart(300);autoNext(i,dur);if(voice&&r.en&&r.en.script)ttsFor(r,s,i)}
   if(st.seen<i+1){st.seen=i+1;save();completeReel(r)}
   if(r.scene&&!r.__w&&typeof scenePlay==='function'){s.__scData=r.scene;s.__scSent=undefined;s.__scHasAudio=hasMp3(r);scenePlay(s)}}
  else if(voice&&hasMp3(r)){au.playbackRate=speed;au.onloadedmetadata=null;au.onerror=null;au.src='audio/'+vk+'/'+r.id+'.mp3';au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}})}

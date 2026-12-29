@@ -1238,8 +1238,18 @@ function decorateStage(s,r){
   svg.style.setProperty('--fy',fy.toFixed(1)+'%');
   const title=String((r&&r.title)||'').trim().toLowerCase();
   [...svg.querySelectorAll('text')].forEach(t=>{if(title&&t.textContent.trim().toLowerCase()===title)t.remove()});
-  const labels=[...svg.querySelectorAll('text')];
-  labels.forEach((t,i)=>{t.style.animationDelay=(0.5+i*0.9).toFixed(2)+'s';t.classList.add('pop')});
+  // Animate the scene's own shapes in document order: strokes draw themselves,
+  // filled shapes scale up in place, labels pop. The subject stays drawn.
+  let step=0;
+  [...svg.children].forEach(el=>{
+   const tag=(el.tagName||'').toLowerCase();
+   if(tag==='defs'||tag==='marker')return;
+   const delay=(0.15+step*0.32).toFixed(2)+'s';
+   if(tag==='text'){el.style.animationDelay=delay;el.classList.add('pop');}
+   else if(tag==='line'||tag==='polyline'||tag==='polygon'||tag==='path'){el.style.animationDelay=delay;el.classList.add('draw');}
+   else {el.style.animationDelay=delay;el.classList.add('pop');}
+   step++;
+  });
  }
  [...s.querySelectorAll('.sc .w')].forEach((w,i)=>{w.style.animationDelay=(0.1+i*0.22).toFixed(2)+'s';w.classList.add('rise')});
 }

@@ -802,3 +802,10 @@ button.chip2:active{transform:scale(.97)}
 .reel.vb:not(.live){opacity:.35;transform:scale(1.03)}
 
 .reel.vb .sc .w.rise{display:inline-block;margin-right:.26em}
+
+/* The scene draws itself: strokes sweep in, shapes pop, labels follow, all in
+   document order, so the subject is built piece by piece instead of appearing. */
+@keyframes elDraw{from{stroke-dashoffset:400}to{stroke-dashoffset:0}}
+@keyframes elPop{from{opacity:0;transform:scale(.62)}to{opacity:1;transform:scale(1)}}
+.reel.vb .stage svg > line.draw,.reel.vb .stage svg > polyline.draw,.reel.vb .stage svg > polygon.draw,.reel.vb .stage svg > path.draw{stroke-dasharray:400;animation:elDraw .8s ease-out both}
+.reel.vb .stage svg > circle.pop,.reel.vb .stage svg > rect.pop{transform-box:fill-box;transform-origin:center;animation:elPop .5s cubic-bezier(.2,.8,.2,1) both}

@@ -662,3 +662,5 @@ button.chip2:active{transform:scale(.97)}
 .ssdbox p{margin:0 0 16px;font-size:15px;line-height:1.45}
 .ssdb{display:flex;flex-direction:column;gap:8px}
 .ssdb .btn{width:100%}
+
+.reel .rep{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;margin:16px auto 0}

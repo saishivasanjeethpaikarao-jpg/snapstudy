@@ -1201,7 +1201,6 @@
           children.push(buildHandCircle(step.visual.keyword));
         }
 
-        children.push(buildStepPhotoSlot(step, idx));
         children.push(
           el('div', { class: 'ex-item-bar' }, [
             el('button', {

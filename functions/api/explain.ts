@@ -529,12 +529,14 @@ function parseJsonLoose(raw: string): unknown {
       // object inside so the shape check sees the explanation it expects.
       if (Array.isArray(parsed)) {
         const objs = parsed.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) as Record<string, unknown>[];
-        const withExpl = objs.find((item) => 'explanation' in item);
-        if (withExpl) return withExpl;
+        // The validator wants the lesson object itself, so hand back the inner
+        // object rather than wrapping it again.
+        const withExpl = objs.find((item) => 'explanation' in item) as { explanation?: unknown } | undefined;
+        if (withExpl && withExpl.explanation) return withExpl.explanation;
         // The usual shape is [{"title":"...","steps":[...]}].
         const withSteps = objs.find((item) => 'steps' in item);
-        if (withSteps) return { explanation: withSteps };
-        if (objs.length) return { explanation: objs[0] };
+        if (withSteps) return withSteps;
+        if (objs.length) return objs[0];
       }
       return parsed;
     } catch {

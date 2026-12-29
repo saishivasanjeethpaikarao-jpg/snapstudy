@@ -235,7 +235,7 @@
     var svg = svgEl('svg', { viewBox: '0 0 340 165', class: 'ex-diagram-svg', 'aria-label': step.heading || 'Diagram' });
 
     // 1. Torchlight / straight vs slanted beam diagram
-    if (/torch|flashlight|beam|slant|angle|concentrat/.test(hay)) {
+    if (/torch|lamp|beam|slant|angle|concentrat/.test(hay)) {
       // Left: straight down beam
       svg.appendChild(svgEl('rect', { x: 64, y: 12, width: 22, height: 34, rx: 4, fill: '#12203b' }));
       svg.appendChild(svgEl('polygon', { points: '66,46 84,46 102,130 48,130', fill: '#ffd84d', opacity: '0.45' }));
@@ -255,21 +255,22 @@
 
     // 2. Earth tilt / seasons / sun rays diagram
     if (/season|tilt|earth|june|december|sun|orbit|hemisphere/.test(hay)) {
+      svg.setAttribute('viewBox', '0 0 340 176');
       // Sun on left
-      svg.appendChild(svgEl('circle', { cx: 52, cy: 84, r: 28, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2.5 }));
-      svg.appendChild(svgEl('text', { x: 52, y: 89, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#7a5200' }, 'Sun'));
+      svg.appendChild(svgEl('circle', { cx: 52, cy: 82, r: 28, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2.5 }));
+      svg.appendChild(svgEl('text', { x: 52, y: 87, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#7a5200' }, 'Sun'));
       // Rays
-      [56, 74, 92, 110].forEach(function (y) {
+      [54, 72, 90, 108].forEach(function (y) {
         svg.appendChild(svgEl('line', { x1: 88, y1: y, x2: 192, y2: y, stroke: '#f59e0b', 'stroke-width': 2.4, 'stroke-linecap': 'round', class: 'ex-stroke' }));
       });
       // Tilted Earth
-      svg.appendChild(svgEl('circle', { cx: 244, cy: 84, r: 42, fill: '#dbeafe', stroke: '#0071e3', 'stroke-width': 2.5, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('circle', { cx: 244, cy: 82, r: 42, fill: '#dbeafe', stroke: '#0071e3', 'stroke-width': 2.5, class: 'ex-stroke' }));
       // Equator tilted
-      svg.appendChild(svgEl('line', { x1: 206, y1: 100, x2: 282, y2: 68, stroke: '#1e8e4e', 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
+      svg.appendChild(svgEl('line', { x1: 206, y1: 98, x2: 282, y2: 66, stroke: '#1e8e4e', 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
       // 23.5 deg axis
-      svg.appendChild(svgEl('line', { x1: 222, y1: 24, x2: 266, y2: 144, stroke: '#d64545', 'stroke-width': 2.6, 'stroke-linecap': 'round', class: 'ex-stroke' }));
-      svg.appendChild(svgEl('text', { x: 248, y: 20, 'text-anchor': 'start', 'font-size': 11, 'font-weight': 700, fill: '#d64545' }, 'N (23.5° tilt)'));
-      svg.appendChild(svgEl('text', { x: 244, y: 158, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Direct rays hit the tilted half'));
+      svg.appendChild(svgEl('line', { x1: 224, y1: 26, x2: 264, y2: 136, stroke: '#d64545', 'stroke-width': 2.6, 'stroke-linecap': 'round', class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 248, y: 21, 'text-anchor': 'start', 'font-size': 11, 'font-weight': 700, fill: '#d64545' }, 'N (23.5° tilt)'));
+      svg.appendChild(svgEl('text', { x: 240, y: 164, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Direct rays hit the tilted half'));
       return svg;
     }
 
@@ -412,9 +413,12 @@
 
   function applyZoom(next) {
     state.zoom = Math.max(0.55, Math.min(1.3, Math.round(next * 100) / 100));
+    if (state.boardViewportEl) {
+      state.boardViewportEl.style.overflowX = state.zoom <= 1 ? 'hidden' : 'auto';
+    }
     if (state.boardSurfaceEl) {
       state.boardSurfaceEl.style.transform = 'scale(' + state.zoom + ')';
-      state.boardSurfaceEl.style.width = (100 / state.zoom).toFixed(1) + '%';
+      state.boardSurfaceEl.style.width = state.zoom < 1 ? (100 / state.zoom).toFixed(2) + '%' : '100%';
     }
     if (state.zoomValEl) state.zoomValEl.textContent = Math.round(state.zoom * 100) + '%';
   }
@@ -832,7 +836,7 @@
               }),
               el('button', {
                 type: 'button',
-                class: 'ex-item-btn reel',
+                class: 'ex-item-btn ex-reel-cta',
                 text: 'Make a reel',
                 onClick: function () {
                   turnStepIntoReel(step, idx);

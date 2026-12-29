@@ -861,7 +861,7 @@ function visHTML(v,draw,card){
  // Ladder: a hand-built board scene wins when the card's subject matches one,
  // then the model's own drawing, then the chain and glyphs, then plain text.
  const isPhoto=(v.type==='image'||v.type==='video');
- if(draw&&!isPhoto&&card&&typeof window.__ssBoardDiagram==='function'){
+ if(!isPhoto&&card&&typeof window.__ssBoardDiagram==='function'){
   const scene=window.__ssBoardDiagram(card.title||'', (card.en&&card.en.script)||'');
   if(scene)return '<div class="vis vboard">'+scene+'</div>';
  }

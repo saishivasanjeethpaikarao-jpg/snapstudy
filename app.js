@@ -1143,7 +1143,7 @@ function buildReader(jumpTo){
   if(r.type==='concept'){h+=`<div class="tag">Concept ${i+1}${styName?`<span class="stn">${esc(styName)}</span>`:''}</div><h2>${esc(r.title)}</h2>`+(r.widget?`<div class="pill"><button class="on" data-m="w">Watch</button><button data-m="t">Try it</button></div>`:'')+`<div class="stage">${r.scene?sceneHTML(r.scene,r.title):(r.demo?demoHTML(r.demo):visHTML(r.vis,!!sty,r))}</div>${r.scene?`<div class="sc sc1">${r.scene.steps?'<div class="scpath">'+r.scene.steps.map(st=>'<span class="scstep" data-t="'+st.t+'"><i></i>'+esc(st.label)+'</span>').join('')+'</div>':''}<span class="w1"></span></div>`:`<div class="sc sc1">${esc(shortLine(r)).split(' ').map(w=>`<span class="w">${w} </span>`).join('')}</div>`}`+(!hasMp3(r)?'<div class="novoice">'+(r.en&&r.en.script&&voice?'Preparing voice\u2026':'Voice not available for this reel')+'</div>':'')+(r.id?`<div class="rail2"><button class="r2" data-share aria-label="Send this reel to a friend"><span class="ric">${ic('share',27)}</span></button><button class="r2${isSaved(lid(r.id))?' saved':''}" data-save="${lid(r.id)}" aria-label="Save this reel"><span class="ric">${ic('bm',27)}</span></button></div>`:'')}
   else{const o=r.en.options,retried=retryMap()[r.id];h+=`<div class="tag">Quick check${retried?' <span class="retrytag">&middot; retrying</span>':''}</div><h2>${esc(r.en.question)}</h2>`+(r.code?`<div class="qcode">${esc(r.code)}</div>`:'')+o.map((x,k)=>`<button class="opt" data-k="${k}">${esc(x)}</button>`).join('')+`<div class="ex">${esc(r.en.explain||'')}</div><div class="lock">Answer to continue</div>`}
   h+=`<button class="rep" data-rep="${i}">Report a mistake</button></div>`+(i===0?'<div class="hint">Swipe up for the next reel. Tap to pause, double-tap to like, hold to freeze.</div>':'');
-  s.innerHTML=h;F.appendChild(s);hydrateVis(s);fitStage(s);if(r.type==='concept'){try{decorateStage(s)}catch(e){}}
+  s.innerHTML=h;F.appendChild(s);hydrateVis(s);fitStage(s);if(r.type==='concept'){try{decorateStage(s,r)}catch(e){}}
   if(r.type==='mcq'){if(st.a[r.id]!==undefined)reveal(s,r,st.a[r.id]);s.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
    if(st.a[r.id]===r.answer)return;
    const k=+b.dataset.k;
@@ -1218,7 +1218,7 @@ function shortLine(r){
 
 // Beat timeline for a reel card: the camera drifts toward the part the card is
 // about, labels pop in one at a time, and the short line rises word by word.
-function decorateStage(s){
+function decorateStage(s,r){
  if(!s)return;
  const svg=s.querySelector('.stage svg');
  if(svg){
@@ -1236,6 +1236,8 @@ function decorateStage(s){
   }catch(e){}
   svg.style.setProperty('--fx',fx.toFixed(1)+'%');
   svg.style.setProperty('--fy',fy.toFixed(1)+'%');
+  const title=String((r&&r.title)||'').trim().toLowerCase();
+  [...svg.querySelectorAll('text')].forEach(t=>{if(title&&t.textContent.trim().toLowerCase()===title)t.remove()});
   const labels=[...svg.querySelectorAll('text')];
   labels.forEach((t,i)=>{t.style.animationDelay=(0.5+i*0.9).toFixed(2)+'s';t.classList.add('pop')});
  }

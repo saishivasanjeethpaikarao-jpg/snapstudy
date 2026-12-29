@@ -340,7 +340,7 @@ function renderHomeTab(){
  $('#contCard').innerHTML=last?`<button class="cont" id="contBtn"><span><b>Continue studying</b><small>${esc(last.title)}</small></span><span class="play" aria-hidden="true">${IC_PLAY}</span></button>`:'';
  if(last)$('#contBtn').onclick=()=>resumeLast(last);
  const cp=courseProg();
- $('#courseArea').innerHTML=`<div class="card"><h3>C programming <span style="float:right;font-size:14px;color:var(--mut);font-weight:600">${cp}%</span></h3><p>8 chapters, 55 reels, with narration.</p><div class="pbar"><i style="width:${cp}%"></i></div><div style="margin-top:6px">`+
+ $('#courseArea').innerHTML=`<div class="card"><h3>C programming <span style="float:right;font-size:14px;color:var(--mut);font-weight:600">${cp}%</span></h3><p>${COURSE.chapters.length} chapters, ${COURSE.chapters.reduce((n,c)=>n+c.reels.length,0)} reels, with narration.</p><div class="pbar"><i style="width:${cp}%"></i></div><div style="margin-top:6px">`+
   COURSE.chapters.map((ch,i)=>{const pct=chapterProg(ch);
    return `<button class="row" data-ch="${i}"><span class="num">${i+1}</span><span style="flex:1;min-width:0"><b>${esc(ch.short)}</b><small>${ch.reels.length} reels</small><span class="pbar"><i style="width:${pct}%"></i></span></span><span class="pct">${pct}%</span></button>`}).join('')+`</div>`+
   (()=>{const dl=store.get('ss:dl',null);return `<button class="btn g" id="dlBtn" style="width:100%;margin-top:12px">${dl?'Saved for offline ('+dl.n+' files) - save again':'Save course for offline'}</button>`})()+`</div>`;

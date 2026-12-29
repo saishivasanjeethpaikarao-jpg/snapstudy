@@ -800,9 +800,26 @@ const GLYPH={
  arrow:'<path d="M4 12h13"/><path d="M13 7.5 18 12l-5 4.5"/>',
  flask:'<path d="M9.5 3.5h5M10.5 3.5v5L5.5 18a2 2 0 0 0 1.8 3h9.4a2 2 0 0 0 1.8-3l-5-9.5v-5"/>',
  mountain:'<path d="M3 19l5.5-9 3.5 5 3-4.5L21 19z"/>'};
-function diagramSVG(nodes,edges){
+function compareSVG(N){
+ const W=300,H=190,bw=138,bh=150;
+ const box=(x,nd,mark,cls)=>{const g=nd.g?`<g class="dgi" transform="translate(${x+bw/2-12},${26})">${GLYPH[nd.g]}</g>`:'';
+  return `<g class="dgn ${cls}"><rect x="${x}" y="16" width="${bw}" height="${bh}" rx="18"/>${g}<text x="${x+bw/2}" y="112" text-anchor="middle">${esc(nd.t)}</text><text class="dgm" x="${x+bw/2}" y="146" text-anchor="middle">${mark}</text></g>`;};
+ return `<div class="vis vdg vdgcmp"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Comparison"><path class="dga" d="M${bw+8} ${16+bh/2} L ${W-bw-8} ${16+bh/2}"/>${box(8,N[0],'\u2715','bad')}${box(W-bw-8,N[1]||N[0],'\u2713','good')}</svg></div>`;
+}
+function radialSVG(N){
+ const W=300,H=250,cx=W/2,cy=H/2;
+ const spokes=N.slice(1,5),r=86;
+ const pos=spokes.map((_,i)=>{const a=(-Math.PI/2)+(i*2*Math.PI/Math.max(spokes.length,1));return {x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r};});
+ let lines=pos.map(q=>`<path class="dga" marker-end="url(#dgah)" d="M${cx} ${cy} L ${q.x} ${q.y}"/>`).join('');
+ let nodes=`<g class="dgn"><rect x="${cx-58}" y="${cy-24}" width="116" height="48" rx="14"/>${N[0].g?`<g class="dgi" transform="translate(${cx-52},${cy-12})">${GLYPH[N[0].g]}</g>`:''}<text x="${cx+(N[0].g?10:0)}" y="${cy+5}" text-anchor="middle">${esc(N[0].t)}</text></g>`;
+ pos.forEach((q,i)=>{const nd=spokes[i];nodes+=`<g class="dgn" style="animation-delay:${(.12+i*.14).toFixed(2)}s"><rect x="${q.x-56}" y="${q.y-22}" width="112" height="44" rx="14"/>${nd.g?`<g class="dgi" transform="translate(${q.x-50},${q.y-12})">${GLYPH[nd.g]}</g>`:''}<text x="${q.x+(nd.g?10:0)}" y="${q.y+5}" text-anchor="middle">${esc(nd.t)}</text></g>`;});
+ return `<div class="vis vdg vdgrad"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Radial diagram">${lines}${nodes}</svg></div>`;
+}
+function diagramSVG(nodes,edges,layout){
  const N=(nodes||[]).map(x=>{if(x&&typeof x==='object')return {t:String(x.t||x.label||'').slice(0,38),g:GLYPH[x.g]?x.g:''};return {t:String(x||'').slice(0,38),g:''};}).filter(x=>x.t).slice(0,6);
  if(N.length<3)return '';
+ if(layout==='compare')return compareSVG(N);
+ if(layout==='radial')return radialSVG(N);
  const bw=196,bh=44,gap=30,W=300,H=N.length*bh+(N.length-1)*gap+18;
  const pos=N.map((_,i)=>({x:(i%2?W-bw-10:10),y:9+i*(bh+gap)}));
  let e=(Array.isArray(edges)?edges:[]).filter(p=>Array.isArray(p)&&p.length>=2&&pos[p[0]]&&pos[p[1]]&&p[0]!==p[1]);
@@ -821,7 +838,7 @@ function diagramSVG(nodes,edges){
 
 function visHTML(v,draw){
  if(!v||!v.type)return '';
- if(v.type==='diagram'&&draw)return diagramSVG(v.nodes,v.edges);
+ if(v.type==='diagram'&&draw)return diagramSVG(v.nodes,v.edges,v.layout);
  if(v.type==='process'&&draw)return diagramSVG((v.items||[]).slice(0,6),null);
  if(v.type==='process')return '<div class="vis">'+(v.items||[]).slice(0,5).map((s,i)=>`<div class="vstep" style="animation-delay:${.2+i*.55}s"><span class="vn">${i+1}</span><span>${esc(s)}</span></div>`).join('')+'</div>';
  if(v.type==='comparison')return `<div class="vis vcmp"><div class="vc"><b>${esc(v.a||'A')}</b>${(v.left||[]).slice(0,4).map((s,i)=>`<span style="animation-delay:${.3+i*.45}s">${esc(s)}</span>`).join('')}</div><div class="vc"><b>${esc(v.b||'B')}</b>${(v.right||[]).slice(0,4).map((s,i)=>`<span style="animation-delay:${.45+i*.45}s">${esc(s)}</span>`).join('')}</div></div>`;

@@ -712,7 +712,9 @@ function sanitizeVis(raw: unknown): Record<string, unknown> | null {
       edges.push([from, to]);
       if (edges.length >= 8) break;
     }
-    return { type, nodes, edges: edges.length ? edges : nodes.slice(1).map((_, i) => [i, i + 1] as [number, number]) };
+    const asked = cleanString(vis.layout, 12).toLowerCase();
+    const layout = ['chain', 'compare', 'radial'].indexOf(asked) >= 0 ? asked : 'chain';
+    return { type, nodes, layout, edges: edges.length ? edges : nodes.slice(1).map((_, i) => [i, i + 1] as [number, number]) };
   }
   if (type === 'list' || type === 'process') {
     const items = cleanList(vis.items, 5, 80);
@@ -845,6 +847,7 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
     '- Plain simple English. No markdown, no emoji, no numbering inside the text.',
     'How to choose the vis. Every card needs one, and it should be a diagram: a reel card should draw something, not print a caption.',
     '  {"type":"diagram","nodes":[{"t":"short label","g":"sun"},{"t":"short label","g":"leaf"},{"t":"short label"}],"edges":[[0,1],[1,2]]} for almost every idea: 3 to 6 labels of under 6 words each, and the arrows between them as index pairs',
+    '  A diagram may also set "layout": "compare" for a wrong idea against the right one (two boxes, a cross and a tick), "radial" for one centre with up to four spokes, or leave it out for the default chain.',
     '  In a diagram node, "g" is the shape drawn next to the label, from this list only: sun, leaf, cell, circuit, drop, bulb, gear, book, person, arrow, flask, mountain. Pick the one that shows what the node IS. Leave g out when no shape fits. Never invent a shape name.',
     '  {"type":"process","items":["step 1","step 2","step 3"]} when the idea is a sequence',
     '  {"type":"comparison","a":"left label","b":"right label","left":["point"],"right":["point"]} when the idea is a contrast',

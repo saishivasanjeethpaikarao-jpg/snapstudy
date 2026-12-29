@@ -725,3 +725,9 @@ button.chip2:active{transform:scale(.97)}
 
 /* node glyphs: line art in the card's palette, same stroke weight as the arrows */
 .reel[data-style] .vdg .dgi path,.reel[data-style] .vdg .dgi circle{fill:none;stroke:var(--c,#9fd0ff);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.95}
+
+/* compare and radial layouts */
+.reel[data-style] .vdg .dgm{font-size:20px;font-weight:700;fill:var(--d,#9fd0ff)}
+.reel[data-style] .vdg .dgn.bad rect{stroke:rgba(255,255,255,.35);stroke-dasharray:5 5}
+.reel[data-style] .vdg .dgn.bad text{fill:rgba(255,255,255,.72)}
+.reel[data-style] .vdgcmp{max-width:330px}

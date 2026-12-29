@@ -765,6 +765,79 @@
       return svg;
     }
 
+    var cap = String(step.heading || '').slice(0, 34);
+
+    if (!state.usedDiagrams.maths && /graph|curve|function|parabola|slope|axis|axes|quadratic|linear|derivative|integral|sine|cosine|gradient/.test(hay)) {
+      state.usedDiagrams.maths = true;
+      svg.appendChild(svgEl('line', { x1: 40, y1: 130, x2: 300, y2: 130, stroke: '#12203b', 'stroke-width': 2.4, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('polygon', { points: '300,130 290,126 290,134', fill: '#12203b' }));
+      svg.appendChild(svgEl('line', { x1: 40, y1: 130, x2: 40, y2: 18, stroke: '#12203b', 'stroke-width': 2.4, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('polygon', { points: '40,18 36,28 44,28', fill: '#12203b' }));
+      [80, 140, 200, 260].forEach(function (x) { svg.appendChild(svgEl('line', { x1: x, y1: 130, x2: x, y2: 125, stroke: '#5c667a', 'stroke-width': 1.6 })); });
+      [60, 90, 120].forEach(function (y) { svg.appendChild(svgEl('line', { x1: 40, y1: y, x2: 45, y2: y, stroke: '#5c667a', 'stroke-width': 1.6 })); });
+      svg.appendChild(svgEl('polyline', { points: '52,124 84,96 116,74 148,62 180,62 212,74 244,96 276,124', fill: 'none', stroke: '#0071e3', 'stroke-width': 2.8, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 304, y: 146, 'font-size': 11, 'font-weight': 700, fill: '#12203b' }, 'x'));
+      svg.appendChild(svgEl('text', { x: 24, y: 20, 'font-size': 11, 'font-weight': 700, fill: '#12203b' }, 'y'));
+      svg.appendChild(svgEl('text', { x: 196, y: 52, 'font-size': 11, 'font-weight': 700, fill: '#0071e3' }, 'f(x)'));
+      svg.appendChild(svgEl('text', { x: 170, y: 162, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, cap));
+      return svg;
+    }
+
+    if (!state.usedDiagrams.chem && /molecul|atom|bond|water|h2o|covalent|ionic|reaction|compound|electron|valen/.test(hay)) {
+      state.usedDiagrams.chem = true;
+      svg.appendChild(svgEl('line', { x1: 132, y1: 98, x2: 104, y2: 122, stroke: '#12203b', 'stroke-width': 2.6, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('line', { x1: 168, y1: 98, x2: 196, y2: 122, stroke: '#12203b', 'stroke-width': 2.6, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('circle', { cx: 150, cy: 82, r: 30, fill: '#dbeafe', stroke: '#0071e3', 'stroke-width': 2.6, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 150, y: 88, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 800, fill: '#0b3f7a' }, 'O'));
+      svg.appendChild(svgEl('circle', { cx: 96, cy: 128, r: 19, fill: '#fee2e2', stroke: '#d64545', 'stroke-width': 2.4, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 96, y: 134, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#8a1c1c' }, 'H'));
+      svg.appendChild(svgEl('circle', { cx: 204, cy: 128, r: 19, fill: '#fee2e2', stroke: '#d64545', 'stroke-width': 2.4, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 204, y: 134, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#8a1c1c' }, 'H'));
+      svg.appendChild(svgEl('text', { x: 150, y: 44, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, 'shared pair of electrons'));
+      svg.appendChild(svgEl('text', { x: 262, y: 90, 'font-size': 12, 'font-weight': 700, fill: '#0071e3' }, 'H\u2082O'));
+      return svg;
+    }
+
+    if (!state.usedDiagrams.force && /force|friction|newton|gravity|tension|weight|free.body|incline|push|pull|moment|torque/.test(hay)) {
+      state.usedDiagrams.force = true;
+      svg.appendChild(svgEl('rect', { x: 136, y: 62, width: 70, height: 46, rx: 6, fill: '#f0f4ff', stroke: '#12203b', 'stroke-width': 2.4, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('line', { x1: 208, y1: 85, x2: 292, y2: 85, stroke: '#0071e3', 'stroke-width': 2.8, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('polygon', { points: '292,85 280,80 280,90', fill: '#0071e3' }));
+      svg.appendChild(svgEl('text', { x: 252, y: 74, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#0071e3' }, 'Push'));
+      svg.appendChild(svgEl('line', { x1: 134, y1: 85, x2: 50, y2: 85, stroke: '#d64545', 'stroke-width': 2.8, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('polygon', { points: '50,85 62,80 62,90', fill: '#d64545' }));
+      svg.appendChild(svgEl('text', { x: 92, y: 74, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#d64545' }, 'Friction'));
+      svg.appendChild(svgEl('line', { x1: 171, y1: 110, x2: 171, y2: 146, stroke: '#1e8e4e', 'stroke-width': 2.8, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('polygon', { points: '171,146 166,134 176,134', fill: '#1e8e4e' }));
+      svg.appendChild(svgEl('text', { x: 196, y: 142, 'font-size': 11, 'font-weight': 700, fill: '#1e8e4e' }, 'Weight'));
+      svg.appendChild(svgEl('text', { x: 171, y: 40, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, cap));
+      return svg;
+    }
+
+    if (!state.usedDiagrams.timeline && /history|timeline|revolution|war|empire|movement|dynasty|century|independence|treaty|ancient|medieval|colonial/.test(hay)) {
+      state.usedDiagrams.timeline = true;
+      svg.appendChild(svgEl('line', { x1: 26, y1: 92, x2: 314, y2: 92, stroke: '#12203b', 'stroke-width': 3, class: 'ex-stroke' }));
+      [70, 140, 210, 280].forEach(function (x) { svg.appendChild(svgEl('circle', { cx: x, cy: 92, r: 8, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2.4, class: 'ex-stroke' })); });
+      ['Before', 'Turning point', 'After', 'Today'].forEach(function (t, i) { svg.appendChild(svgEl('text', { x: [70, 140, 210, 280][i], y: 118, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 700, fill: '#5c667a' }, t)); });
+      svg.appendChild(svgEl('text', { x: 170, y: 44, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, cap));
+      return svg;
+    }
+
+    if (!state.usedDiagrams.flow && /process|steps|cycle|stage|digest|photosynth|respirat|bill|law|election|water cycle|sequence/.test(hay)) {
+      state.usedDiagrams.flow = true;
+      var fx = [10, 92, 174, 256];
+      fx.forEach(function (x, i) {
+        svg.appendChild(svgEl('rect', { x: x, y: 64, width: 66, height: 40, rx: 8, fill: i === 0 ? '#e9f8ef' : '#f0f4ff', stroke: i === 0 ? '#1e8e4e' : '#0071e3', 'stroke-width': 2, class: 'ex-stroke' }));
+        svg.appendChild(svgEl('text', { x: x + 33, y: 89, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#12203b' }, String(i + 1)));
+        if (i < fx.length - 1) {
+          svg.appendChild(svgEl('line', { x1: x + 68, y1: 84, x2: x + 80, y2: 84, stroke: '#5c667a', 'stroke-width': 2.2, class: 'ex-stroke' }));
+          svg.appendChild(svgEl('polygon', { points: (x + 82) + ',84 ' + (x + 74) + ',80 ' + (x + 74) + ',88', fill: '#5c667a' }));
+        }
+      });
+      svg.appendChild(svgEl('text', { x: 170, y: 40, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, cap));
+      return svg;
+    }
+
     // Visual-type-specific diagrams so EVERY step looks distinct!
     var v = step.visual || {};
     if (v.type === 'formula' && v.formula) {

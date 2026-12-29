@@ -7,17 +7,12 @@
     'What is Ohm law?',
   ];
 
-  // Fixed 2D spatial layout across the open 1480×1480 infinite whiteboard
-  var NODE_SLOTS = [
-    { x: 48, y: 126 },
-    { x: 510, y: 156 },
-    { x: 96, y: 575 },
-    { x: 560, y: 605 },
-    { x: 140, y: 1020 },
-    { x: 600, y: 1020 },
-  ];
-
   var LINK_COLORS = ['#0071e3', '#f59e0b', '#1e8e4e', '#a53cff', '#d64545'];
+  var COL_LEFT_X = 48;
+  var COL_RIGHT_X = 470;
+  var NODE_W = 340;
+  var ROW_START_Y = 148;
+  var ROW_MIN_GAP = 72;
 
   var state = {
     open: false,
@@ -33,7 +28,11 @@
     revealedCount: 0,
     showCheck: false,
     selectedStep: -1,
-    // Camera state for true 2D infinite pan & zoom
+    // Dynamic collision-free node positions measured from actual DOM heights
+    layoutPositions: [],
+    usedDiagrams: {},
+    usedPhotoUrls: {},
+    // Camera state for 2D infinite pan & zoom
     camX: 0,
     camY: 0,
     zoom: 1,
@@ -42,11 +41,16 @@
     dragStartY: 0,
     camStartX: 0,
     camStartY: 0,
-    playing: false,
-    playTimer: null,
-    beatTimers: [],
+    // Auto mode ON by default — waits for voice + pencil to FINISH before advancing!
+    playing: true,
     speakOn: true,
     activeUtterance: null,
+    beatTimers: [],
+    advanceTimer: null,
+    boardTypingDone: false,
+    voiceDone: false,
+    currentStepIdx: -1,
+    voicesReady: false,
     answered: null,
     errorTitle: '',
     errorNext: '',
@@ -104,13 +108,28 @@
       clearTimeout(id);
     });
     state.beatTimers = [];
+    if (state.advanceTimer) {
+      clearTimeout(state.advanceTimer);
+      state.advanceTimer = null;
+    }
+    state.boardTypingDone = false;
+    state.voiceDone = false;
   }
 
-  function stopAutoPlay() {
-    state.playing = false;
-    if (state.playTimer) {
-      clearInterval(state.playTimer);
-      state.playTimer = null;
+  /* ---------------- Humanized Natural Voice Engine ---------------- */
+
+  function ensureVoicesLoaded() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      var list = window.speechSynthesis.getVoices();
+      if (list && list.length) state.voicesReady = true;
+      if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+        window.speechSynthesis.onvoiceschanged = function () {
+          state.voicesReady = true;
+        };
+      }
+    } catch (e) {
+      // ignore
     }
   }
 
@@ -121,21 +140,36 @@
     var isHinglish = lang === 'hinglish';
     var preferred = isHinglish
       ? ['neerja', 'heera', 'rishi', 'india', 'en-in', 'google हिन्दी', 'natural', 'neural']
-      : ['aria', 'ava', 'jenny', 'sonia', 'samantha', 'natural', 'neural', 'online', 'google us english', 'google uk english female', 'daniel'];
+      : [
+          'aria',
+          'ava',
+          'jenny',
+          'sonia',
+          'samantha',
+          'libby',
+          'natasha',
+          'natural',
+          'neural',
+          'online',
+          'google us english',
+          'google uk english female',
+          'daniel',
+        ];
     var best = null;
     var bestScore = -1;
     for (var i = 0; i < voices.length; i++) {
       var v = voices[i];
       var name = ((v.name || '') + ' ' + (v.lang || '')).toLowerCase();
       var score = 0;
-      if (isHinglish && /en-in|hi-in/.test(name)) score += 40;
-      else if (!isHinglish && /^en(-|_)/i.test(v.lang || '')) score += 20;
-      if (/natural|neural|online/.test(name)) score += 35;
-      if (/aria|ava|jenny|sonia|samantha|neerja|google/.test(name)) score += 15;
+      if (isHinglish && /en-in|hi-in/.test(name)) score += 45;
+      else if (!isHinglish && /^en(-|_)/i.test(v.lang || '')) score += 22;
+      if (/natural|neural|online/.test(name)) score += 40;
+      if (/aria|ava|jenny|sonia|samantha|neerja|libby|google/.test(name)) score += 18;
+      if (/microsoft david|espeak|festival|compact/.test(name)) score -= 25;
       for (var p = 0; p < preferred.length; p++) {
         if (name.indexOf(preferred[p]) !== -1) score += preferred.length - p;
       }
-      if (v.localService === false) score += 5;
+      if (v.localService === false) score += 6;
       if (score > bestScore) {
         bestScore = score;
         best = v;
@@ -168,11 +202,13 @@
       } else {
         u.lang = state.language === 'hinglish' ? 'en-IN' : 'en-US';
       }
-      u.rate = 0.96;
-      u.pitch = 1.03;
+      // Natural warm teacher pacing
+      u.rate = 0.94;
+      u.pitch = 1.02;
+      u.volume = 1;
       var gotBoundary = false;
+      var finished = false;
 
-      // Map character offsets to word span indexes for exact voice-to-caption sync
       var wordOffsets = [];
       var cursor = 0;
       var parts = text.split(/\s+/).filter(Boolean);
@@ -181,6 +217,16 @@
         if (pos === -1) pos = cursor;
         wordOffsets.push(pos);
         cursor = pos + parts[i].length;
+      }
+
+      function finishOnce() {
+        if (finished || state.activeUtterance !== u) return;
+        finished = true;
+        state.activeUtterance = null;
+        if (wordSpans) {
+          for (var k = 0; k < wordSpans.length; k++) wordSpans[k].classList.add('on');
+        }
+        if (onDone) onDone();
       }
 
       u.onboundary = function (ev) {
@@ -197,22 +243,14 @@
         }
       };
 
-      u.onend = function () {
-        if (state.activeUtterance !== u) return;
-        state.activeUtterance = null;
-        if (onDone) onDone();
-      };
-      u.onerror = function () {
-        if (state.activeUtterance !== u) return;
-        state.activeUtterance = null;
-        if (onDone) onDone();
-      };
+      u.onend = finishOnce;
+      u.onerror = finishOnce;
 
       state.activeUtterance = u;
       window.speechSynthesis.speak(u);
 
-      // Fallback timer sync if this browser voice doesn't emit onboundary events
-      var fallbackTimer = setTimeout(function () {
+      // If browser voice doesn't emit onboundary, highlight smoothly at real reading speed
+      var fallbackStart = setTimeout(function () {
         if (gotBoundary || state.activeUtterance !== u) return;
         var w = 0;
         var iv = setInterval(function () {
@@ -226,15 +264,18 @@
           } else {
             clearInterval(iv);
           }
-        }, 210);
+        }, 290);
         state.beatTimers.push(iv);
       }, 450);
-      state.beatTimers.push(fallbackTimer);
+      state.beatTimers.push(fallbackStart);
+
       return true;
     } catch (e) {
       return false;
     }
   }
+
+  /* ---------------- Image Compression ---------------- */
 
   function compressImage(file) {
     return new Promise(function (resolve, reject) {
@@ -291,7 +332,7 @@
     state.imagePreviewUrl = '';
   }
 
-  /* ---------------- Camera Pan & Zoom ---------------- */
+  /* ---------------- Collision-Free Dynamic 2D Layout & Camera ---------------- */
 
   function applyCamera(smooth) {
     if (!state.worldEl) return;
@@ -307,38 +348,138 @@
     }
   }
 
-  function focusNode(x, y, w, h, targetZoom) {
-    if (!state.stageEl) return;
+  function reflowBoardLayout() {
+    if (!state.worldEl || !state.explanation) return;
+    var nodes = [];
+    for (var i = 0; i < state.revealedCount; i++) {
+      var n = document.getElementById('exNode-' + i);
+      if (n) nodes.push(n);
+    }
+
+    // Track bottom Y of Left & Right columns separately so ZERO nodes ever overlap!
+    var leftBottom = ROW_START_Y;
+    var rightBottom = ROW_START_Y + 36;
+    state.layoutPositions = [];
+
+    nodes.forEach(function (node, idx) {
+      var isRight = idx % 2 === 1;
+      var x = isRight ? COL_RIGHT_X : COL_LEFT_X;
+      var y = isRight ? rightBottom : leftBottom;
+      node.style.left = x + 'px';
+      node.style.top = y + 'px';
+      var h = Math.max(260, node.offsetHeight || 340);
+      state.layoutPositions[idx] = { x: x, y: y, w: NODE_W, h: h };
+      if (isRight) rightBottom = y + h + ROW_MIN_GAP;
+      else leftBottom = y + h + ROW_MIN_GAP;
+    });
+
+    var checkEl = document.getElementById('exCheckNode');
+    var checkPos = null;
+    if (checkEl) {
+      var cy = Math.max(leftBottom, rightBottom) + 12;
+      var cx = 240;
+      checkEl.style.left = cx + 'px';
+      checkEl.style.top = cy + 'px';
+      checkPos = { x: cx, y: cy, w: 360, h: checkEl.offsetHeight || 320 };
+    }
+
+    var totalH = Math.max(leftBottom, rightBottom, checkPos ? checkPos.y + checkPos.h + 120 : 1100);
+    state.worldEl.style.height = totalH + 'px';
+    state.worldEl.style.width = '920px';
+
+    // Re-draw curved outer-edge SVG connector arrows using exact measured boxes
+    var linksSvg = state.worldEl.querySelector('.ex-links-svg');
+    if (linksSvg) {
+      linksSvg.setAttribute('viewBox', '0 0 920 ' + totalH);
+      linksSvg.innerHTML = '';
+      for (var l = 0; l < state.layoutPositions.length - 1; l++) {
+        var a = state.layoutPositions[l];
+        var b = state.layoutPositions[l + 1];
+        var x1, y1, x2, y2, cx1, cy1;
+        if (b.x > a.x) {
+          x1 = a.x + a.w + 4;
+          y1 = a.y + 72;
+          x2 = b.x - 6;
+          y2 = b.y + 72;
+          cx1 = (x1 + x2) / 2;
+          cy1 = Math.min(y1, y2) - 48;
+        } else {
+          x1 = a.x + a.w / 2;
+          y1 = a.y + a.h + 4;
+          x2 = b.x + b.w + 4;
+          y2 = b.y + 44;
+          cx1 = a.x + 80;
+          cy1 = b.y + 10;
+        }
+        linksSvg.appendChild(
+          svgEl('path', {
+            d: 'M ' + x1 + ' ' + y1 + ' Q ' + cx1 + ' ' + cy1 + ', ' + x2 + ' ' + y2,
+            stroke: LINK_COLORS[l % LINK_COLORS.length],
+            'stroke-dasharray': l % 2 === 1 ? '10 8' : '',
+            class: 'ex-link-path',
+          })
+        );
+      }
+      if (checkPos && state.layoutPositions.length) {
+        var last = state.layoutPositions[state.layoutPositions.length - 1];
+        linksSvg.appendChild(
+          svgEl('path', {
+            d:
+              'M ' +
+              (last.x + last.w / 2) +
+              ' ' +
+              (last.y + last.h + 4) +
+              ' Q ' +
+              (checkPos.x + checkPos.w / 2) +
+              ' ' +
+              (checkPos.y - 36) +
+              ', ' +
+              (checkPos.x + checkPos.w / 2) +
+              ' ' +
+              (checkPos.y - 6),
+            stroke: '#1e8e4e',
+            class: 'ex-link-path',
+          })
+        );
+      }
+    }
+  }
+
+  function focusBox(box, targetZoom) {
+    if (!state.stageEl || !box) return;
     var vw = state.stageEl.clientWidth || 390;
     var vh = state.stageEl.clientHeight || 520;
-    var z = targetZoom || Math.min(1, (vw - 28) / w);
-    state.zoom = Math.max(0.32, Math.min(1.4, Math.round(z * 100) / 100));
-    state.camX = vw / 2 - (x + w / 2) * state.zoom;
-    state.camY = Math.max(vh / 2 - (y + h / 2) * state.zoom, vh - 1480 * state.zoom);
+    var topInset = 68; // clears floating Today's Path pill bar cleanly
+    var usableH = Math.max(240, vh - topInset - 18);
+    var z = targetZoom || Math.min(1, (vw - 24) / box.w);
+    state.zoom = Math.max(0.32, Math.min(1.35, Math.round(z * 100) / 100));
+    state.camX = vw / 2 - (box.x + box.w / 2) * state.zoom;
+    state.camY = topInset + Math.max(6, (usableH - box.h * state.zoom) / 2) - box.y * state.zoom;
     applyCamera(true);
   }
 
   function fitAllNodes() {
-    if (!state.stageEl || !state.explanation) return;
-    var count = Math.min(state.revealedCount, state.explanation.steps.length);
-    var maxX = 440;
+    if (!state.stageEl || !state.worldEl) return;
+    reflowBoardLayout();
+    var maxX = 860;
     var maxY = 480;
-    for (var i = 0; i < count; i++) {
-      var slot = NODE_SLOTS[i] || { x: 100, y: 120 + i * 380 };
-      if (slot.x + 360 > maxX) maxX = slot.x + 360;
-      if (slot.y + 420 > maxY) maxY = slot.y + 420;
-    }
-    if (state.showCheck) {
-      maxY = Math.max(maxY, 1340);
-      maxX = Math.max(maxX, 740);
+    state.layoutPositions.forEach(function (p) {
+      if (p.x + p.w + 48 > maxX) maxX = p.x + p.w + 48;
+      if (p.y + p.h + 60 > maxY) maxY = p.y + p.h + 60;
+    });
+    var checkEl = document.getElementById('exCheckNode');
+    if (checkEl) {
+      var ct = parseInt(checkEl.style.top || '0', 10) || 0;
+      maxY = Math.max(maxY, ct + (checkEl.offsetHeight || 320) + 60);
     }
     var vw = state.stageEl.clientWidth || 390;
     var vh = state.stageEl.clientHeight || 520;
-    var zx = (vw - 28) / maxX;
-    var zy = (vh - 96) / maxY;
-    state.zoom = Math.max(0.3, Math.min(0.95, Math.round(Math.min(zx, zy) * 100) / 100));
+    var topInset = 66;
+    var zx = (vw - 24) / maxX;
+    var zy = (vh - topInset - 28) / maxY;
+    state.zoom = Math.max(0.24, Math.min(0.95, Math.round(Math.min(zx, zy) * 100) / 100));
     state.camX = (vw - maxX * state.zoom) / 2;
-    state.camY = 62;
+    state.camY = topInset;
     applyCamera(true);
   }
 
@@ -347,7 +488,7 @@
     var vw = state.stageEl.clientWidth || 390;
     var vh = state.stageEl.clientHeight || 520;
     var oldZoom = state.zoom;
-    var newZoom = Math.max(0.3, Math.min(1.5, Math.round((oldZoom + delta) * 100) / 100));
+    var newZoom = Math.max(0.24, Math.min(1.5, Math.round((oldZoom + delta) * 100) / 100));
     var wx = (vw / 2 - state.camX) / oldZoom;
     var wy = (vh / 2 - state.camY) / oldZoom;
     state.zoom = newZoom;
@@ -385,13 +526,17 @@
     }
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
-    stage.addEventListener('wheel', function (e) {
-      e.preventDefault();
-      zoomAroundCenter(e.deltaY < 0 ? 0.1 : -0.1);
-    }, { passive: false });
+    stage.addEventListener(
+      'wheel',
+      function (e) {
+        e.preventDefault();
+        zoomAroundCenter(e.deltaY < 0 ? 0.1 : -0.1);
+      },
+      { passive: false }
+    );
   }
 
-  /* ---------------- Visuals & Wikimedia Commons ---------------- */
+  /* ---------------- Visuals (Unique Per Step — Zero Duplicates!) ---------------- */
 
   function highlightSentence(text, phrase) {
     var box = el('p', { class: 'ex-board-line' });
@@ -443,38 +588,42 @@
     ]);
   }
 
-  function buildTopicDiagram(step) {
+  function buildStepDiagram(step, idx) {
     var hay = ((step.heading || '') + ' ' + (step.board || '') + ' ' + (step.say || '') + ' ' + (state.topic || '')).toLowerCase();
-    var svg = svgEl('svg', { viewBox: '0 0 340 174', class: 'ex-diagram-svg', 'aria-label': step.heading || 'Diagram' });
+    var svg = svgEl('svg', { viewBox: '0 0 340 168', class: 'ex-diagram-svg', 'aria-label': step.heading || 'Diagram' });
 
-    if (/torch|lamp|beam|slant|angle|concentrat/.test(hay)) {
+    // Only draw each iconic topic diagram ONCE per lesson so steps stay visually distinct!
+    if (!state.usedDiagrams.beam && /torch|lamp|beam|slant|angle|concentrat/.test(hay)) {
+      state.usedDiagrams.beam = true;
       svg.appendChild(svgEl('rect', { x: 64, y: 12, width: 22, height: 34, rx: 4, fill: '#12203b' }));
-      svg.appendChild(svgEl('polygon', { points: '66,46 84,46 102,130 48,130', fill: '#ffd84d', opacity: '0.45' }));
-      svg.appendChild(svgEl('ellipse', { cx: 75, cy: 132, rx: 28, ry: 9, fill: '#ef4444', opacity: '0.45', stroke: '#d64545', 'stroke-width': 2 }));
-      svg.appendChild(svgEl('text', { x: 75, y: 160, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Straight: hot spot'));
-      svg.appendChild(svgEl('line', { x1: 168, y1: 18, x2: 168, y2: 150, stroke: '#cbd5e1', 'stroke-dasharray': '4 4', 'stroke-width': 1.5 }));
+      svg.appendChild(svgEl('polygon', { points: '66,46 84,46 102,126 48,126', fill: '#ffd84d', opacity: '0.45' }));
+      svg.appendChild(svgEl('ellipse', { cx: 75, cy: 128, rx: 28, ry: 9, fill: '#ef4444', opacity: '0.45', stroke: '#d64545', 'stroke-width': 2 }));
+      svg.appendChild(svgEl('text', { x: 75, y: 156, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Straight: hot spot'));
+      svg.appendChild(svgEl('line', { x1: 168, y1: 18, x2: 168, y2: 146, stroke: '#cbd5e1', 'stroke-dasharray': '4 4', 'stroke-width': 1.5 }));
       svg.appendChild(svgEl('rect', { x: 206, y: 14, width: 22, height: 34, rx: 4, fill: '#12203b', transform: 'rotate(-36 217 31)' }));
-      svg.appendChild(svgEl('polygon', { points: '222,42 238,31 322,128 202,128', fill: '#ffd84d', opacity: '0.32' }));
-      svg.appendChild(svgEl('ellipse', { cx: 262, cy: 132, rx: 58, ry: 10, fill: '#60a5fa', opacity: '0.32', stroke: '#0071e3', 'stroke-width': 2 }));
-      svg.appendChild(svgEl('text', { x: 260, y: 160, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Slanted: spreads wide'));
+      svg.appendChild(svgEl('polygon', { points: '222,42 238,31 322,124 202,124', fill: '#ffd84d', opacity: '0.32' }));
+      svg.appendChild(svgEl('ellipse', { cx: 262, cy: 128, rx: 58, ry: 10, fill: '#60a5fa', opacity: '0.32', stroke: '#0071e3', 'stroke-width': 2 }));
+      svg.appendChild(svgEl('text', { x: 260, y: 156, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Slanted: spreads wide'));
       return svg;
     }
 
-    if (/season|tilt|earth|june|december|sun|orbit|hemisphere/.test(hay)) {
-      svg.appendChild(svgEl('circle', { cx: 52, cy: 82, r: 28, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2.5 }));
-      svg.appendChild(svgEl('text', { x: 52, y: 87, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#7a5200' }, 'Sun'));
-      [54, 72, 90, 108].forEach(function (y) {
+    if (!state.usedDiagrams.earth && /season|tilt|earth|june|december|orbit|hemisphere/.test(hay)) {
+      state.usedDiagrams.earth = true;
+      svg.appendChild(svgEl('circle', { cx: 52, cy: 80, r: 28, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2.5 }));
+      svg.appendChild(svgEl('text', { x: 52, y: 85, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#7a5200' }, 'Sun'));
+      [52, 70, 88, 106].forEach(function (y) {
         svg.appendChild(svgEl('line', { x1: 88, y1: y, x2: 192, y2: y, stroke: '#f59e0b', 'stroke-width': 2.4, 'stroke-linecap': 'round', class: 'ex-stroke' }));
       });
-      svg.appendChild(svgEl('circle', { cx: 244, cy: 82, r: 42, fill: '#dbeafe', stroke: '#0071e3', 'stroke-width': 2.5, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('line', { x1: 206, y1: 98, x2: 282, y2: 66, stroke: '#1e8e4e', 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
-      svg.appendChild(svgEl('line', { x1: 224, y1: 26, x2: 264, y2: 136, stroke: '#d64545', 'stroke-width': 2.6, 'stroke-linecap': 'round', class: 'ex-stroke' }));
-      svg.appendChild(svgEl('text', { x: 248, y: 21, 'text-anchor': 'start', 'font-size': 11, 'font-weight': 700, fill: '#d64545' }, 'N (23.5° tilt)'));
-      svg.appendChild(svgEl('text', { x: 240, y: 162, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Direct rays hit the tilted half'));
+      svg.appendChild(svgEl('circle', { cx: 244, cy: 80, r: 40, fill: '#dbeafe', stroke: '#0071e3', 'stroke-width': 2.5, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('line', { x1: 208, y1: 95, x2: 280, y2: 65, stroke: '#1e8e4e', 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
+      svg.appendChild(svgEl('line', { x1: 224, y1: 26, x2: 264, y2: 132, stroke: '#d64545', 'stroke-width': 2.6, 'stroke-linecap': 'round', class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 248, y: 20, 'text-anchor': 'start', 'font-size': 11, 'font-weight': 700, fill: '#d64545' }, 'N (23.5° tilt)'));
+      svg.appendChild(svgEl('text', { x: 240, y: 158, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#12203b' }, 'Direct rays hit the tilted half'));
       return svg;
     }
 
-    if (/photo|leaf|chlorophyll|stomata|glucose|plant/.test(hay)) {
+    if (!state.usedDiagrams.leaf && /photo|leaf|chlorophyll|stomata|glucose|plant/.test(hay)) {
+      state.usedDiagrams.leaf = true;
       svg.appendChild(svgEl('circle', { cx: 48, cy: 36, r: 18, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2 }));
       svg.appendChild(svgEl('line', { x1: 68, y1: 44, x2: 122, y2: 70, stroke: '#f59e0b', 'stroke-width': 2.5, class: 'ex-stroke' }));
       svg.appendChild(svgEl('path', { d: 'M115 95 C135 45, 210 42, 238 88 C210 132, 135 130, 115 95 Z', fill: '#bbf7d0', stroke: '#1e8e4e', 'stroke-width': 2.5, class: 'ex-stroke' }));
@@ -482,78 +631,69 @@
       svg.appendChild(svgEl('text', { x: 174, y: 94, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#14532d' }, 'Chlorophyll'));
       svg.appendChild(svgEl('text', { x: 18, y: 110, 'font-size': 12, 'font-weight': 700, fill: '#0071e3' }, 'H₂O + CO₂ →'));
       svg.appendChild(svgEl('text', { x: 244, y: 92, 'font-size': 12, 'font-weight': 700, fill: '#d64545' }, '→ O₂ + Glucose'));
-      svg.appendChild(svgEl('text', { x: 170, y: 158, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 600, fill: '#48566e' }, 'Light energy turns water and CO₂ into food'));
       return svg;
     }
 
-    if (/ohm|circuit|volt|current|resist|amp/.test(hay)) {
-      svg.appendChild(svgEl('rect', { x: 64, y: 28, width: 212, height: 96, rx: 10, fill: 'none', stroke: '#12203b', 'stroke-width': 2.6, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('rect', { x: 52, y: 60, width: 24, height: 32, fill: '#fdfbf2' }));
-      svg.appendChild(svgEl('line', { x1: 50, y1: 68, x2: 78, y2: 68, stroke: '#0071e3', 'stroke-width': 3 }));
-      svg.appendChild(svgEl('line', { x1: 56, y1: 82, x2: 72, y2: 82, stroke: '#0071e3', 'stroke-width': 3 }));
-      svg.appendChild(svgEl('text', { x: 26, y: 80, 'font-size': 13, 'font-weight': 700, fill: '#0071e3' }, 'V'));
-      svg.appendChild(svgEl('rect', { x: 132, y: 16, width: 76, height: 24, fill: '#fdfbf2' }));
-      svg.appendChild(svgEl('polyline', { points: '132,28 142,16 154,40 166,16 178,40 190,16 202,40 208,28', fill: 'none', stroke: '#d64545', 'stroke-width': 2.6, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('text', { x: 170, y: 58, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#d64545' }, 'Resistor (R)'));
-      svg.appendChild(svgEl('text', { x: 170, y: 152, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#12203b' }, 'Current I = V ÷ R'));
+    if (!state.usedDiagrams.circuit && /ohm|circuit|volt|current|resist|amp/.test(hay)) {
+      state.usedDiagrams.circuit = true;
+      svg.appendChild(svgEl('rect', { x: 64, y: 26, width: 212, height: 92, rx: 10, fill: 'none', stroke: '#12203b', 'stroke-width': 2.6, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('rect', { x: 52, y: 58, width: 24, height: 30, fill: '#fdfbf2' }));
+      svg.appendChild(svgEl('line', { x1: 50, y1: 66, x2: 78, y2: 66, stroke: '#0071e3', 'stroke-width': 3 }));
+      svg.appendChild(svgEl('line', { x1: 56, y1: 80, x2: 72, y2: 80, stroke: '#0071e3', 'stroke-width': 3 }));
+      svg.appendChild(svgEl('text', { x: 26, y: 78, 'font-size': 13, 'font-weight': 700, fill: '#0071e3' }, 'V'));
+      svg.appendChild(svgEl('rect', { x: 132, y: 14, width: 76, height: 24, fill: '#fdfbf2' }));
+      svg.appendChild(svgEl('polyline', { points: '132,26 142,14 154,38 166,14 178,38 190,14 202,38 208,26', fill: 'none', stroke: '#d64545', 'stroke-width': 2.6, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 170, y: 56, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#d64545' }, 'Resistor (R)'));
+      svg.appendChild(svgEl('text', { x: 170, y: 146, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#12203b' }, 'Current I = V ÷ R'));
       return svg;
     }
 
+    // Visual-type-specific diagrams so EVERY step looks distinct!
+    var v = step.visual || {};
+    if (v.type === 'formula' && v.formula) {
+      svg.setAttribute('viewBox', '0 0 340 100');
+      svg.appendChild(svgEl('rect', { x: 20, y: 14, width: 300, height: 72, rx: 16, fill: '#fff4c2', stroke: '#f59e0b', 'stroke-width': 2.4, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: 170, y: 50, 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 800, fill: '#12203b', 'font-family': 'ui-monospace, Menlo, monospace' }, String(v.formula).slice(0, 22)));
+      if (v.note) {
+        svg.appendChild(svgEl('text', { x: 170, y: 74, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: '#5c667a' }, String(v.note).slice(0, 40)));
+      }
+      return svg;
+    }
+
+    if (v.type === 'equation' && Array.isArray(v.steps) && v.steps.length) {
+      var eqH = 26 + v.steps.slice(0, 3).length * 36;
+      svg.setAttribute('viewBox', '0 0 340 ' + eqH);
+      v.steps.slice(0, 3).forEach(function (st, si) {
+        var y = 14 + si * 36;
+        svg.appendChild(svgEl('rect', { x: 24, y: y, width: 292, height: 28, rx: 8, fill: si === v.steps.length - 1 ? '#e9f8ef' : '#f0f4ff', stroke: si === v.steps.length - 1 ? '#1e8e4e' : '#0071e3', 'stroke-width': 1.8, class: 'ex-stroke' }));
+        svg.appendChild(svgEl('text', { x: 170, y: y + 18, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: '#12203b', 'font-family': 'ui-monospace, Menlo, monospace' }, String(st).slice(0, 34)));
+      });
+      return svg;
+    }
+
+    // Distinct node-and-arrow sketch with step-indexed palette
     var items =
-      step.visual && Array.isArray(step.visual.items) && step.visual.items.length >= 2
-        ? step.visual.items.slice(0, 3)
+      Array.isArray(v.items) && v.items.length >= 2
+        ? v.items.slice(0, 3)
         : [step.heading || 'Idea', step.highlight || 'Key point'];
-    var gap = 300 / items.length;
+    svg.setAttribute('viewBox', '0 0 340 104');
+    var colors = ['#e8f1fd', '#fff4c2', '#e9f8ef', '#f3e8ff'];
+    var strokes = ['#0071e3', '#f59e0b', '#1e8e4e', '#a53cff'];
+    var gap = 310 / items.length;
     items.forEach(function (label, i) {
-      var cx = 20 + gap * i + gap / 2;
-      var bx = Math.max(8, cx - 48);
-      var bw = Math.min(96, 332 - bx);
-      var fill = i === items.length - 1 ? '#fff4c2' : '#e8f1fd';
-      var stroke = i === items.length - 1 ? '#f59e0b' : '#0071e3';
-      svg.appendChild(svgEl('rect', { x: bx, y: 44, width: bw, height: 64, rx: 14, fill: fill, stroke: stroke, 'stroke-width': 2.2, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('text', { x: bx + bw / 2, y: 80, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#12203b' }, String(label).slice(0, 14)));
+      var cx = 15 + gap * i + gap / 2;
+      var bw = Math.min(94, gap - 14);
+      var bx = cx - bw / 2;
+      var ci = (idx + i) % colors.length;
+      svg.appendChild(svgEl('rect', { x: bx, y: 20, width: bw, height: 60, rx: 14, fill: colors[ci], stroke: strokes[ci], 'stroke-width': 2.2, class: 'ex-stroke' }));
+      svg.appendChild(svgEl('text', { x: cx, y: 54, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 700, fill: '#12203b' }, String(label).slice(0, 14)));
       if (i < items.length - 1) {
-        var nx = 20 + gap * (i + 1) + gap / 2 - 48;
-        svg.appendChild(svgEl('line', { x1: bx + bw + 3, y1: 76, x2: nx - 3, y2: 76, stroke: '#12203b', 'stroke-width': 2.2, class: 'ex-stroke' }));
-        svg.appendChild(svgEl('polygon', { points: (nx - 3) + ',76 ' + (nx - 10) + ',71 ' + (nx - 10) + ',81', fill: '#12203b' }));
+        var nx = 15 + gap * (i + 1) + gap / 2 - bw / 2;
+        svg.appendChild(svgEl('line', { x1: bx + bw + 2, y1: 50, x2: nx - 3, y2: 50, stroke: '#12203b', 'stroke-width': 2, class: 'ex-stroke' }));
+        svg.appendChild(svgEl('polygon', { points: (nx - 3) + ',50 ' + (nx - 9) + ',45 ' + (nx - 9) + ',55', fill: '#12203b' }));
       }
     });
     return svg;
-  }
-
-  function fetchWikiPhoto(query) {
-    var key = (query || '').trim().toLowerCase();
-    if (!key) return Promise.resolve(null);
-    if (Object.prototype.hasOwnProperty.call(state.photoCache, key)) {
-      return Promise.resolve(state.photoCache[key]);
-    }
-    var url =
-      'https://commons.wikimedia.org/w/api.php?origin=*&action=query&generator=search&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&gsrsearch=' +
-      encodeURIComponent(query);
-    return fetch(url)
-      .then(function (r) {
-        return r.ok ? r.json() : null;
-      })
-      .then(function (data) {
-        var pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
-        var pick = null;
-        for (var i = 0; i < pages.length; i++) {
-          var info = pages[i].imageinfo && pages[i].imageinfo[0];
-          if (!info) continue;
-          var mime = info.mime || '';
-          if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') continue;
-          var imgUrl = info.thumburl || info.url;
-          if (!imgUrl) continue;
-          pick = { url: imgUrl, title: (pages[i].title || '').replace(/^File:/i, '').replace(/\.[^.]+$/, '') };
-          break;
-        }
-        state.photoCache[key] = pick;
-        return pick;
-      })
-      .catch(function () {
-        state.photoCache[key] = null;
-        return null;
-      });
   }
 
   function cleanWikiQuery(raw) {
@@ -564,41 +704,89 @@
       .trim();
   }
 
-  function buildStepPhotoSlot(step, title) {
-    var slot = el('div', { style: 'display:contents' });
-    var primaryQ = cleanWikiQuery(step.heading + ' ' + title);
-    var fallbackQ = cleanWikiQuery(title);
-    fetchWikiPhoto(primaryQ)
-      .then(function (photo) {
-        return photo || (fallbackQ && fallbackQ !== primaryQ ? fetchWikiPhoto(fallbackQ) : null);
+  function fetchWikiPhoto(query) {
+    var key = (query || '').trim().toLowerCase();
+    if (!key) return Promise.resolve(null);
+    if (Object.prototype.hasOwnProperty.call(state.photoCache, key)) {
+      return Promise.resolve(state.photoCache[key]);
+    }
+    var url =
+      'https://commons.wikimedia.org/w/api.php?origin=*&action=query&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&gsrsearch=' +
+      encodeURIComponent(query);
+    return fetch(url)
+      .then(function (r) {
+        return r.ok ? r.json() : null;
       })
-      .then(function (photo) {
-        if (!photo || !slot.parentNode) return;
-        var fig = el('figure', { class: 'ex-photo-fig' }, [
-          el('img', {
-            src: photo.url,
-            alt: step.heading || photo.title || 'Reference image',
-            loading: 'lazy',
-            referrerpolicy: 'no-referrer',
-            onError: function () {
-              if (fig.parentNode) fig.parentNode.removeChild(fig);
-            },
-          }),
-          el('figcaption', { class: 'ex-photo-cap' }, [
-            el('span', { text: photo.title.slice(0, 38) }),
-            el('span', { text: 'Wikimedia Commons' }),
-          ]),
-        ]);
-        slot.innerHTML = '';
-        slot.appendChild(fig);
+      .then(function (data) {
+        var pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
+        var list = [];
+        for (var i = 0; i < pages.length; i++) {
+          var info = pages[i].imageinfo && pages[i].imageinfo[0];
+          if (!info) continue;
+          var mime = info.mime || '';
+          if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') continue;
+          var imgUrl = info.thumburl || info.url;
+          if (!imgUrl) continue;
+          list.push({
+            url: imgUrl,
+            title: (pages[i].title || '').replace(/^File:/i, '').replace(/\.[^.]+$/, ''),
+          });
+        }
+        state.photoCache[key] = list;
+        return list;
+      })
+      .catch(function () {
+        state.photoCache[key] = [];
+        return [];
       });
+  }
+
+  function buildStepPhotoSlot(step, idx) {
+    var slot = el('div', { style: 'display:contents' });
+    // Query strictly by THIS step's heading so each step gets a UNIQUE photo (never duplicates!)
+    var q = cleanWikiQuery(step.heading + ' ' + (step.highlight || ''));
+    if (!q || q.length < 4) return slot;
+    fetchWikiPhoto(q).then(function (candidates) {
+      if (!Array.isArray(candidates) || !candidates.length || !slot.parentNode) return;
+      var pick = null;
+      for (var i = 0; i < candidates.length; i++) {
+        if (!state.usedPhotoUrls[candidates[i].url]) {
+          pick = candidates[i];
+          break;
+        }
+      }
+      if (!pick) return;
+      state.usedPhotoUrls[pick.url] = true;
+      var fig = el('figure', { class: 'ex-photo-fig' }, [
+        el('img', {
+          src: pick.url,
+          alt: step.heading || pick.title || 'Reference image',
+          loading: 'lazy',
+          referrerpolicy: 'no-referrer',
+          onLoad: function () {
+            // Re-run collision-free layout once real image height is known!
+            reflowBoardLayout();
+          },
+          onError: function () {
+            if (fig.parentNode) fig.parentNode.removeChild(fig);
+            reflowBoardLayout();
+          },
+        }),
+        el('figcaption', { class: 'ex-photo-cap' }, [
+          el('span', { text: pick.title.slice(0, 38) }),
+          el('span', { text: 'Wikimedia Commons' }),
+        ]),
+      ]);
+      slot.innerHTML = '';
+      slot.appendChild(fig);
+      reflowBoardLayout();
+    });
     return slot;
   }
 
   /* ---------------- API Calls ---------------- */
 
   function requestExplanation(opts) {
-    stopAutoPlay();
     stopSpeech();
     clearBeatTimers();
     opts = opts || {};
@@ -613,13 +801,6 @@
 
     if (state.abortCtrl) state.abortCtrl.abort();
     state.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    state.reqToken = (state.reqToken || 0) + 1;
-    var reqToken = state.reqToken;
-    if (state.timeoutId) clearTimeout(state.timeoutId);
-    // A lesson that never answers must not leave the screen on "Visualizing".
-    state.timeoutId = setTimeout(function () {
-      if (state.reqToken === reqToken && state.abortCtrl) state.abortCtrl.abort();
-    }, 75000);
     state.phase = 'loading';
     render();
 
@@ -647,8 +828,6 @@
           });
       })
       .then(function (result) {
-        if (state.timeoutId) clearTimeout(state.timeoutId);
-        if (reqToken !== state.reqToken) return;
         if (!result.ok || !result.data || !result.data.explanation) {
           state.phase = 'error';
           state.errorTitle = (result.data && result.data.message) || 'Gemma is busy right now.';
@@ -663,20 +842,16 @@
         state.selectedStep = -1;
         state.answered = null;
         state.reelByStep = {};
+        state.usedDiagrams = {};
+        state.usedPhotoUrls = {};
         state.phase = 'board';
+        // Auto mode ON by default for live teacher walkthrough!
+        state.playing = true;
         render();
         animateStepNode(0);
       })
       .catch(function (err) {
-        if (state.timeoutId) clearTimeout(state.timeoutId);
-        if (reqToken !== state.reqToken) return;
-        if (err && err.name === 'AbortError') {
-          state.phase = 'error';
-          state.errorTitle = 'Gemma took too long to answer.';
-          state.errorNext = 'Tap Try again in a moment.';
-          render();
-          return;
-        }
+        if (err && err.name === 'AbortError') return;
         state.phase = 'error';
         state.errorTitle = 'Could not reach the explainer right now.';
         state.errorNext = 'Check your connection and tap Try again.';
@@ -685,7 +860,10 @@
   }
 
   function turnStepIntoReel(step, idx) {
-    stopAutoPlay();
+    state.playing = false;
+    clearBeatTimers();
+    stopSpeech();
+    updateDockControls();
     state.reelByStep[idx] = { status: 'loading', reel: null, error: '' };
     renderWorld();
 
@@ -736,7 +914,23 @@
       });
   }
 
-  /* ---------------- Live Animation & Stepping ---------------- */
+  /* ---------------- Sequential Live Teacher Engine ---------------- */
+
+  function maybeAutoAdvance(stepIdx) {
+    // ONLY advance when BOTH pencil typing AND voice speech are 100% DONE!
+    if (!state.playing || state.phase !== 'board' || state.showCheck) return;
+    if (state.currentStepIdx !== stepIdx) return;
+    if (!state.boardTypingDone || !state.voiceDone) return;
+
+    if (state.advanceTimer) clearTimeout(state.advanceTimer);
+    // Natural 1.1s pause after finishing the sentence before moving to next step
+    state.advanceTimer = setTimeout(function () {
+      state.advanceTimer = null;
+      if (!state.playing || state.phase !== 'board' || state.showCheck) return;
+      if (state.currentStepIdx !== stepIdx) return;
+      writeNextOnBoard();
+    }, 1100);
+  }
 
   function writeNextOnBoard() {
     if (!state.explanation) return;
@@ -748,10 +942,18 @@
       renderWorld();
       animateStepNode(state.revealedCount - 1);
     } else if (!state.showCheck) {
-      stopAutoPlay();
+      state.playing = false;
       state.showCheck = true;
       renderWorld();
-      focusNode(240, 1020, 380, 320);
+      var checkEl = document.getElementById('exCheckNode');
+      if (checkEl) {
+        focusBox({
+          x: parseInt(checkEl.style.left || '240', 10) || 240,
+          y: parseInt(checkEl.style.top || '900', 10) || 900,
+          w: 360,
+          h: checkEl.offsetHeight || 320,
+        });
+      }
       updateDock(false, 'Your turn!', state.explanation.check.question);
     }
   }
@@ -760,10 +962,21 @@
     if (!state.explanation) return;
     var step = state.explanation.steps[idx];
     if (!step) return;
-    var slot = NODE_SLOTS[idx] || { x: 100, y: 140 + idx * 420 };
-    focusNode(slot.x, slot.y, 350, 360);
+
+    clearBeatTimers();
+    state.currentStepIdx = idx;
+    state.boardTypingDone = false;
+    state.voiceDone = false;
+
+    // Wait one tick so layout heights settle, then glide camera smoothly right to this node
+    requestAnimationFrame(function () {
+      reflowBoardLayout();
+      if (state.layoutPositions[idx]) focusBox(state.layoutPositions[idx]);
+    });
+
     updateDock(true, 'Speaking...', step.say);
 
+    // 1. Live pencil-tip writing on the board
     var typedSpan = document.getElementById('exTyped-' + idx);
     var liveLine = document.getElementById('exLiveLine-' + idx);
     if (typedSpan && liveLine) {
@@ -778,19 +991,29 @@
           if (liveLine.parentNode) {
             liveLine.parentNode.replaceChild(boardResult.node, liveLine);
           }
+          reflowBoardLayout();
+          state.boardTypingDone = true;
+          maybeAutoAdvance(idx);
         }
-      }, 24);
+      }, 28);
       state.beatTimers.push(boardInterval);
+    } else {
+      state.boardTypingDone = true;
     }
 
+    // 2. Real-time voice + word-by-word karaoke caption sync
     var wordSpans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
-    var finishLabel = idx === state.explanation.steps.length - 1 ? 'Quiz next!' : 'Keep going?';
+    var finishLabel = idx === state.explanation.steps.length - 1 ? 'Quiz next!' : 'Next ready';
     var voiceStarted = speakSynced(step.say, wordSpans, function () {
       updateDock(false, finishLabel, step.say, true);
+      state.voiceDone = true;
+      maybeAutoAdvance(idx);
     });
 
     if (!voiceStarted) {
+      // Muted or unsupported browser: pace reading time by actual word count!
       var wordIdx = 0;
+      var msPerWord = 280;
       var wordInterval = setInterval(function () {
         if (wordIdx < wordSpans.length) {
           wordSpans[wordIdx].classList.add('on');
@@ -798,28 +1021,23 @@
         } else {
           clearInterval(wordInterval);
           updateDock(false, finishLabel, step.say, true);
+          state.voiceDone = true;
+          maybeAutoAdvance(idx);
         }
-      }, 155);
+      }, msPerWord);
       state.beatTimers.push(wordInterval);
     }
   }
 
   function toggleAutoWrite() {
-    if (state.playing) {
-      stopAutoPlay();
-      updateDockControls();
-      return;
+    state.playing = !state.playing;
+    if (state.playing && state.boardTypingDone && state.voiceDone) {
+      maybeAutoAdvance(state.currentStepIdx);
+    } else if (!state.playing && state.advanceTimer) {
+      clearTimeout(state.advanceTimer);
+      state.advanceTimer = null;
     }
-    state.playing = true;
     updateDockControls();
-    state.playTimer = setInterval(function () {
-      if (!state.explanation || state.phase !== 'board' || state.showCheck) {
-        stopAutoPlay();
-        updateDockControls();
-        return;
-      }
-      writeNextOnBoard();
-    }, 5200);
   }
 
   function updateDock(speaking, bubbleText, captionText, allLit) {
@@ -849,9 +1067,9 @@
   function updateDockControls() {
     if (!state.dockEl || !state.explanation) return;
     var playBtn = state.dockEl.querySelector('[data-act="play"]');
-    if (playBtn) playBtn.textContent = state.playing ? 'Pause' : 'Auto';
+    if (playBtn) playBtn.textContent = state.playing ? 'Auto: On' : 'Auto: Off';
     var voiceBtn = state.dockEl.querySelector('[data-act="voice"]');
-    if (voiceBtn) voiceBtn.textContent = state.speakOn ? 'Voice On' : 'Voice';
+    if (voiceBtn) voiceBtn.textContent = state.speakOn ? 'Voice: On' : 'Voice: Off';
     var nextBtn = state.dockEl.querySelector('[data-act="next"]');
     if (nextBtn) {
       if (state.showCheck) nextBtn.textContent = 'New topic';
@@ -860,7 +1078,7 @@
     }
   }
 
-  /* ---------------- Render 2D Infinite Whiteboard World ---------------- */
+  /* ---------------- Render 2D Infinite Whiteboard ---------------- */
 
   function renderReelBox(step, idx) {
     var entry = state.reelByStep[idx];
@@ -902,8 +1120,9 @@
   function renderWorld() {
     if (!state.worldEl || !state.explanation) return;
     var exp = state.explanation;
+    // Reset per-render SVG dedup flags so diagrams stay consistent on re-render
+    state.usedDiagrams = {};
 
-    // Update top floating Today's Path HUD
     if (state.hudPathEl) {
       state.hudPathEl.innerHTML = '';
       exp.steps.forEach(function (s, i) {
@@ -919,9 +1138,8 @@
                 state.revealedCount = i + 1;
                 renderWorld();
                 animateStepNode(i);
-              } else {
-                var targetSlot = NODE_SLOTS[i] || { x: 100, y: 120 + i * 380 };
-                focusNode(targetSlot.x, targetSlot.y, 350, 360);
+              } else if (state.layoutPositions[i]) {
+                focusBox(state.layoutPositions[i]);
               }
             },
           })
@@ -930,69 +1148,16 @@
     }
 
     state.worldEl.innerHTML = '';
-
-    // 1. Curved SVG connector arrows sweeping between node OUTER edges (never over diagrams/text)
-    var linksSvg = svgEl('svg', { class: 'ex-links-svg', viewBox: '0 0 1480 1480' });
-    for (var l = 0; l < state.revealedCount - 1 && l < exp.steps.length - 1; l++) {
-      var a = NODE_SLOTS[l] || { x: 100, y: 120 + l * 400 };
-      var b = NODE_SLOTS[l + 1] || { x: 520, y: 160 + (l + 1) * 400 };
-      var goingRight = b.x > a.x + 120;
-      var goingLeft = b.x < a.x - 120;
-      var x1, y1, x2, y2, cx1, cy1;
-      if (goingRight) {
-        x1 = a.x + 346;
-        y1 = a.y + 84;
-        x2 = b.x - 8;
-        y2 = b.y + 84;
-        cx1 = (x1 + x2) / 2;
-        cy1 = Math.min(y1, y2) - 55;
-      } else if (goingLeft) {
-        x1 = a.x + 170;
-        y1 = a.y + 390;
-        x2 = b.x + 346;
-        y2 = b.y + 42;
-        cx1 = a.x + 120;
-        cy1 = b.y + 20;
-      } else {
-        x1 = a.x + 170;
-        y1 = a.y + 380;
-        x2 = b.x + 170;
-        y2 = b.y - 8;
-        cx1 = x1 + 40;
-        cy1 = (y1 + y2) / 2;
-      }
-      var color = LINK_COLORS[l % LINK_COLORS.length];
-      linksSvg.appendChild(
-        svgEl('path', {
-          d: 'M ' + x1 + ' ' + y1 + ' Q ' + cx1 + ' ' + cy1 + ', ' + x2 + ' ' + y2,
-          stroke: color,
-          'stroke-dasharray': l % 2 === 1 ? '10 8' : '',
-          class: 'ex-link-path',
-        })
-      );
-    }
-    if (state.showCheck && state.revealedCount > 0) {
-      var lastSlot = NODE_SLOTS[Math.min(state.revealedCount - 1, NODE_SLOTS.length - 1)];
-      linksSvg.appendChild(
-        svgEl('path', {
-          d: 'M ' + (lastSlot.x + 170) + ' ' + (lastSlot.y + 300) + ' Q ' + (lastSlot.x + 80) + ' 960, 420 1030',
-          stroke: '#1e8e4e',
-          class: 'ex-link-path',
-        })
-      );
-    }
-    state.worldEl.appendChild(linksSvg);
-
-    // 2. Lesson title written directly onto top-left of the infinite whiteboard
+    state.worldEl.appendChild(svgEl('svg', { class: 'ex-links-svg', viewBox: '0 0 920 1480' }));
     state.worldEl.appendChild(
-      el('div', { class: 'ex-node-hero' }, [el('h2', { class: 'ex-wb-title', text: exp.title })])
+      el('div', { class: 'ex-node-hero', style: 'left:48px;top:42px;width:440px' }, [
+        el('h2', { class: 'ex-wb-title', text: exp.title }),
+      ])
     );
 
-    // 3. Draw every revealed step at its 2D coordinate (NEVER erased!)
     for (var i = 0; i < state.revealedCount && i < exp.steps.length; i++) {
       (function (idx) {
         var step = exp.steps[idx];
-        var slot = NODE_SLOTS[idx] || { x: 100, y: 120 + idx * 420 };
         var isNewest = idx === state.revealedCount - 1 && !state.showCheck;
         var boardResult = highlightSentence(step.board, step.highlight);
         var lineNode = isNewest
@@ -1009,7 +1174,7 @@
           boardResult.extraHighlight
             ? el('span', { class: 'ex-takeaway-pill', text: boardResult.extraHighlight })
             : null,
-          buildTopicDiagram(step),
+          buildStepDiagram(step, idx),
         ];
 
         if (step.visual && step.visual.type === 'comparison') {
@@ -1029,7 +1194,7 @@
           children.push(buildHandCircle(step.visual.keyword));
         }
 
-        children.push(buildStepPhotoSlot(step, exp.title));
+        children.push(buildStepPhotoSlot(step, idx));
         children.push(
           el('div', { class: 'ex-item-bar' }, [
             el('button', {
@@ -1056,8 +1221,8 @@
           el(
             'div',
             {
+              id: 'exNode-' + idx,
               class: 'ex-node' + (state.selectedStep === idx ? ' selected' : ''),
-              style: 'left:' + slot.x + 'px;top:' + slot.y + 'px',
               onClick: function (ev) {
                 if (ev.target && ev.target.closest('button')) return;
                 state.selectedStep = state.selectedStep === idx ? -1 : idx;
@@ -1070,9 +1235,8 @@
       })(i);
     }
 
-    // 4. Quick check placed right on the infinite board
     if (state.showCheck && exp.check) {
-      var checkNode = el('div', { class: 'ex-node', style: 'left:240px;top:1020px;width:360px' }, [
+      var checkNode = el('div', { id: 'exCheckNode', class: 'ex-node', style: 'width:360px' }, [
         el('span', { class: 'ex-wb-step-tag', text: 'Quick check' }),
         el('h3', { class: 'ex-step-heading', text: exp.check.question }),
       ]);
@@ -1112,6 +1276,8 @@
       }
       state.worldEl.appendChild(checkNode);
     }
+
+    reflowBoardLayout();
   }
 
   /* ---------------- Composer & Shell ---------------- */
@@ -1152,7 +1318,7 @@
       el('h2', { text: 'Explain it live' }),
       el('p', {
         class: 'ex-sub',
-        text: 'One infinite pan-and-zoom whiteboard. Your tutor draws each idea across the board with diagrams, real photos, and arrows — drag anywhere or tap Fit all.',
+        text: 'A live tutor draws and speaks through your topic on one infinite whiteboard — never cutting off early, zero overlap.',
       }),
       input,
       el('div', { class: 'ex-row' }, [
@@ -1202,7 +1368,7 @@
       el('button', {
         type: 'button',
         class: 'ex-primary',
-        text: 'Start whiteboard lesson',
+        text: 'Start live lesson',
         onClick: function () {
           requestExplanation();
         },
@@ -1249,7 +1415,7 @@
       state.hudPathEl = el('div', { class: 'ex-hud-path', 'aria-label': "Today's path" });
       state.stageEl = el('div', { class: 'ex-stage' }, [
         state.hudPathEl,
-        state.isMock ? el('span', { class: 'ex-hud-mock', text: 'Demo replay (no Preview API key)' }) : null,
+        state.isMock ? el('span', { class: 'ex-hud-mock', text: 'Demo replay' }) : null,
         el('span', { class: 'ex-pan-hint', text: 'Drag to pan · Pinch/+/− zoom' }),
         state.worldEl,
       ]);
@@ -1258,35 +1424,40 @@
 
       state.dockEl = el('div', { class: 'ex-dock' }, [
         el('div', { class: 'ex-dock-top' }, [
-          el('div', { class: 'ex-dock-avatar' }, [buildTutorAvatar(true, 'Drawing...')]),
+          el('div', { class: 'ex-dock-avatar' }, [buildTutorAvatar(true, 'Speaking...')]),
           el('div', { class: 'ex-karaoke' }),
         ]),
         el('div', { class: 'ex-dock-controls' }, [
           el('button', {
             type: 'button',
             'data-act': 'play',
-            text: state.playing ? 'Pause' : 'Auto',
+            text: state.playing ? 'Auto: On' : 'Auto: Off',
             onClick: toggleAutoWrite,
           }),
           el('button', {
             type: 'button',
             'data-act': 'voice',
-            text: state.speakOn ? 'Voice On' : 'Voice',
+            text: state.speakOn ? 'Voice: On' : 'Voice: Off',
             onClick: function () {
               state.speakOn = !state.speakOn;
               if (!state.speakOn) {
                 stopSpeech();
+                state.voiceDone = true;
                 updateDock(false, 'Muted', null, true);
               } else {
-                var cur = state.explanation.steps[Math.max(0, state.revealedCount - 1)];
+                var curIdx = Math.max(0, state.revealedCount - 1);
+                var cur = state.explanation.steps[curIdx];
                 var spans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
                 if (cur) {
                   spans.forEach(function (s) {
                     s.classList.remove('on');
                   });
+                  state.voiceDone = false;
                   updateDock(true, 'Speaking...', cur.say);
                   speakSynced(cur.say, spans, function () {
-                    updateDock(false, 'Keep going?', cur.say, true);
+                    updateDock(false, 'Next ready', cur.say, true);
+                    state.voiceDone = true;
+                    maybeAutoAdvance(curIdx);
                   });
                 }
               }
@@ -1305,9 +1476,8 @@
             text: 'Next step',
             onClick: function () {
               if (state.showCheck) {
-                stopAutoPlay();
-                stopSpeech();
                 clearBeatTimers();
+                stopSpeech();
                 state.phase = 'compose';
                 state.explanation = null;
                 render();
@@ -1329,10 +1499,10 @@
       wrap.appendChild(
         el('div', { class: 'ex-loading' }, [
           buildTutorAvatar(true, 'Visualizing...'),
-          el('b', { text: 'Setting up your infinite whiteboard…' }),
+          el('b', { text: 'Setting up your live whiteboard…' }),
           el('p', {
             class: 'ex-sub',
-            text: 'Planning your spatial lesson map. If Gemma is busy, it retries automatically.',
+            text: 'Planning the steps before drawing. If Gemma is busy, it retries automatically.',
           }),
           el('button', {
             type: 'button',
@@ -1380,12 +1550,12 @@
   }
 
   function openView() {
+    ensureVoicesLoaded();
     state.open = true;
     render();
   }
 
   function closeView() {
-    stopAutoPlay();
     stopSpeech();
     clearBeatTimers();
     if (state.abortCtrl) state.abortCtrl.abort();
@@ -1466,7 +1636,7 @@
     var card = el('div', { id: 'explainEntryCard', class: 'card hero ex-entry' }, [
       el('h3', { text: 'Explain it live' }),
       el('p', {
-        text: 'Type a topic or snap a page and watch it draw live across an infinite pan-and-zoom whiteboard. Turn any step into a reel.',
+        text: 'Type a topic or snap a page and watch a live tutor draw and speak across an infinite whiteboard. Turn any step into a reel.',
       }),
       el('button', {
         type: 'button',
@@ -1481,6 +1651,7 @@
   }
 
   function init() {
+    ensureVoicesLoaded();
     buildOverlay();
     mountHomeEntry();
   }

@@ -137,7 +137,7 @@ async function callGenerateContent(options: {
   const url = API_ROOT + '/models/' + encodeURIComponent(options.model) + ':generateContent';
 
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 4096,
+    maxOutputTokens: 1600,
     thinkingConfig: { thinkingLevel: 'minimal' },
   };
   if (options.jsonMode) generationConfig.responseMimeType = 'application/json';
@@ -387,7 +387,7 @@ function reelInstruction(text: string): string {
     'Return JSON only, with exactly this shape:',
     '{"title":"short title, max 60 characters","cards":[{"title":"3-6 word heading","caption":"1-2 sentences, max 220 characters"}],"quiz":[{"question":"one question","options":["option 1","option 2","option 3","option 4"],"answerIndex":0,"explanation":"one sentence"}]}',
     'Rules:',
-    '- exactly 4 cards.',
+    '- exactly 3 cards.',
     '- Each card teaches one idea and is understandable on its own, spoken aloud.',
     '- Plain, simple English. No markdown, no emoji, no numbering inside the captions.',
     '- Exactly one quiz question with exactly 4 options. answerIndex is 0-based and points at the correct option.',
@@ -678,6 +678,7 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
     'Rules:',
     '- exactly 5 cards.',
     '- Each card teaches one idea and is understood when heard, not read.',
+    '- Each script is at most two short sentences, 200 characters at most.',
     '- Plain simple English. No markdown, no emoji, no numbering inside the text.',
     '- Every card needs a vis object. Use the type that fits the idea:',
     '  {"type":"list","items":[3-5 short points]}',
@@ -688,7 +689,7 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
     '  {"type":"keyword","keyword":"one key term"}',
     '  {"type":"timeline","events":[{"when":"1972","what":"what happened"}]}',
     '  {"type":"equation","steps":["step 1","step 2"],"note":"optional"}',
-    '- 3 quiz questions, exactly 4 options each. "answer" is the 0-based index of the correct option.',
+    '- exactly 1 quiz question, with exactly 4 options. "answer" is the 0-based index of the correct option.',
     '- "explain" says why the answer is right, in one sentence.',
     '- Facts must come from the ' + (kind === 'text' ? 'material below' : 'topic only') + '.',
     '',

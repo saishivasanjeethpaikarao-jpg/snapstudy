@@ -446,6 +446,15 @@ async function parseDocx(file){
  if(!paras.length)throw new Error('No text found in this file.');
  return parasToCards(paras,'Part');
 }
+async function parseImage(file){
+ const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const out=String(r.result||'');res(out.slice(out.indexOf(',')+1))};r.onerror=rej;r.readAsDataURL(file)});
+ if(!b64)throw new Error('Could not read that photo.');
+ setMsg('#parseMsg','<span class="spin"></span>Reading your photo\u2026');
+ const res=await fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'extract',imageBase64:b64,mimeType:file.type||'image/jpeg'})});
+ const d=await res.json().catch(()=>({}));
+ if(!res.ok||!d.text){throw new Error(d.message||'That photo could not be read. Try a sharper one, or a PDF of the page.')}
+ return d.text;
+}
 async function parseTxt(file){
  const t=await file.text();
  const paras=t.split(/\n\s*\n+/).map(s=>s.trim()).filter(Boolean);
@@ -469,7 +478,8 @@ async function handleFile(file){
  try{
   const ext=(file.name.split('.').pop()||'').toLowerCase();
   let raw;
-  if(ext==='pdf')raw=await parsePdf(file);
+  if(/^image\//.test(file.type||'')||/^(jpg|jpeg|png|webp|heic|heif|gif|bmp)$/.test(ext))raw=await parseImage(file);
+  else if(ext==='pdf')raw=await parsePdf(file);
   else if(ext==='pptx')raw=await parsePptx(file);
   else if(ext==='docx')raw=await parseDocx(file);
   else if(ext==='txt'||ext==='md')raw=await parseTxt(file);

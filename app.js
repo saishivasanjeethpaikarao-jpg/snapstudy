@@ -1107,7 +1107,7 @@ function noteLast(){if(CUST&&/^(rev|fy|pl):/.test(String(CUST._id||'')))return;s
 const ttsP={};let ttsCapHit=false,ttsAiLimit=false;
 function ttsGet(txt){txt=String(txt||'').trim();if(!txt)return Promise.resolve(null);const key=txt.length+':'+txt.slice(0,48);
  if(ttsP[key])return ttsP[key];
- ttsP[key]=(async()=>{for(let t=0;t<2;t++){try{const res=await fetch('api/tts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:txt.slice(0,1200),u:aiUid(),voice:vk})});
+ ttsP[key]=(async()=>{for(let t=0;t<2;t++){try{const res=await fetch('api/tts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:txt.slice(0,1200),u:aiUid(),voice:vk,lang:(store.get('ss:lang','en')||'en')})});
    if(res.status===429){ttsCapHit=true;delete ttsP[key];return null}
    if(!res.ok){const j=await res.json().catch(()=>({}));if(j.error==='ailimit'){ttsCapHit=true;ttsAiLimit=true;delete ttsP[key];return null}throw new Error('tts')}const b=await res.blob();if(!b||b.size<100)throw new Error('tts');return URL.createObjectURL(b)}catch(e){await new Promise(r=>setTimeout(r,700))}}
   delete ttsP[key];return null})().then(u=>{if(!u)delete ttsP[key];return u});

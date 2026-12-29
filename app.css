@@ -781,3 +781,6 @@ button.chip2:active{transform:scale(.97)}
 .reel.vb .sc.sc1{position:absolute;left:0;right:0;bottom:108px;z-index:4;margin:0;padding:0 26px;max-width:none;font-size:31px;line-height:1.12;font-weight:800;text-align:left;text-shadow:0 2px 22px rgba(0,0,0,.5)}
 .reel.vb .novoice{position:absolute;left:0;right:0;bottom:72px;z-index:4;margin:0;padding:0 26px}
 .reel.vb .rail2{position:absolute;right:12px;bottom:190px;z-index:5}
+
+.reel.vb .novoice{display:none}
+.reel.vb .rep{position:absolute;left:0;right:0;bottom:34px;z-index:6;margin:0 auto;opacity:.55}

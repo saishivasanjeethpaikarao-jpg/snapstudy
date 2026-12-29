@@ -1203,6 +1203,8 @@ function ttsFor(r,s,i){const txt=((r.en&&r.en.script)||'').trim();if(!txt)return
 // says; on screen only a short line names the idea.
 function shortLine(r){
  const v=(r&&r.vis)||{};
+ const ttl=String((r&&r.title)||'').trim();
+ if(ttl)return ttl.split(/\s+/).slice(0,5).join(' ');
  if(v.keyword)return String(v.keyword).slice(0,42);
  if(v.type==='diagram'&&Array.isArray(v.nodes)&&v.nodes.length){
   const n=v.nodes[0];const t=(typeof n==='string')?n:(n&&n.t);

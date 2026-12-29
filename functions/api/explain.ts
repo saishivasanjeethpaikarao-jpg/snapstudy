@@ -21,8 +21,8 @@ const UPLOAD_ROOT = 'https://generativelanguage.googleapis.com/upload/v1beta';
 const DEFAULT_PRIMARY = 'gemma-4-26b-a4b-it';
 const DEFAULT_FALLBACK = 'gemma-4-31b-it';
 
-const ROUNDS = 3;
-const BUDGET_MS = 25000;
+const ROUNDS = 2;
+const BUDGET_MS = 32000;
 
 // ---------- types ----------
 
@@ -175,7 +175,7 @@ async function callGenerateContent(options: {
   const url = API_ROOT + '/models/' + encodeURIComponent(options.model) + ':generateContent';
 
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 1600,
+    maxOutputTokens: 2048,
     thinkingConfig: { thinkingLevel: 'minimal' },
   };
   if (options.jsonMode) generationConfig.responseMimeType = 'application/json';
@@ -432,10 +432,11 @@ function buildExplainInstruction(options: {
     'Return JSON only, matching exactly this shape:',
     '{"title":"short title, max 50 chars","steps":[{"heading":"3-5 word board title","board":"short phrase drawn on board, max 90 chars","say":"1-2 short spoken sentences, max 190 chars","highlight":"2-5 word key takeaway","visual":{"type":"process","items":["step 1","step 2","step 3"]}}],"check":{"question":"one check question","options":["a","b","c","d"],"answerIndex":0,"explanation":"one short sentence"}}',
     'Rules:',
-    '- Return 4 to 5 steps for a full explanation (or 3 steps if explaining another way).',
-    '- Each step teaches exactly ONE idea so it reads cleanly on a small phone whiteboard.',
+    '- Return 3 to 4 crisp steps (3 if explaining another way).',
+    '- Each step teaches exactly ONE idea in plain spoken teacher language.',
+    '- Keep strings concise: heading max 5 words, board max 75 chars, say max 165 chars.',
     '- No markdown, no emoji, no numbered prefixes like "1." inside headings or say.',
-    '- Every step needs a visual object. Pick the type that best fits the idea:',
+    '- Every step needs a visual object; vary types across steps (do not repeat the same type every step):',
     '  {"type":"process","items":["2-4 short steps in order"]}',
     '  {"type":"list","items":["2-4 short points"]}',
     '  {"type":"comparison","a":"left label","b":"right label","left":["1-3 short items"],"right":["1-3 short items"]}',

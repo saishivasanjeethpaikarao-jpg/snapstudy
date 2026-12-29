@@ -751,7 +751,7 @@
       return svg;
     }
 
-    if (!state.usedDiagrams.circuit && /ohm|circuit|volt|current|resist|amp/.test(hay)) {
+    if (!state.usedDiagrams.circuit && /\b(ohms?|circuits?|volts?|voltage|current|resistance|resistors?|amperes?|amps?)\b/.test(hay)) {
       state.usedDiagrams.circuit = true;
       svg.appendChild(svgEl('rect', { x: 64, y: 26, width: 212, height: 92, rx: 10, fill: 'none', stroke: '#12203b', 'stroke-width': 2.6, class: 'ex-stroke' }));
       svg.appendChild(svgEl('rect', { x: 52, y: 58, width: 24, height: 30, fill: '#fdfbf2' }));
@@ -814,7 +814,7 @@
       return svg;
     }
 
-    if (!state.usedDiagrams.timeline && /history|timeline|revolution|war|empire|movement|dynasty|century|independence|treaty|ancient|medieval|colonial/.test(hay)) {
+    if (!state.usedDiagrams.timeline && /\b(history|timeline|revolution|wars?|empire|movement|dynasty|century|independence|treaty|ancient|medieval|colonial)\b/.test(hay)) {
       state.usedDiagrams.timeline = true;
       svg.appendChild(svgEl('line', { x1: 26, y1: 92, x2: 314, y2: 92, stroke: '#12203b', 'stroke-width': 3, class: 'ex-stroke' }));
       [70, 140, 210, 280].forEach(function (x) { svg.appendChild(svgEl('circle', { cx: x, cy: 92, r: 8, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2.4, class: 'ex-stroke' })); });

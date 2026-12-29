@@ -234,6 +234,7 @@ async function uploadImageToFilesApi(options: {
   const bytes = base64ToBytes(options.base64);
 
   const startRes = await fetch(UPLOAD_ROOT + '/files?uploadType=resumable', {
+    signal: AbortSignal.timeout(20_000),
     method: 'POST',
     headers: {
       'x-goog-api-key': options.apiKey,
@@ -252,6 +253,7 @@ async function uploadImageToFilesApi(options: {
   }
 
   const uploadRes = await fetch(uploadUrl, {
+    signal: AbortSignal.timeout(30_000),
     method: 'POST',
     headers: {
       'Content-Length': String(bytes.length),
@@ -402,7 +404,7 @@ const EXTRACT_INSTRUCTION = [
   'Answer with the plain text only. No JSON, no markdown, no preamble.',
 ].join(' ');
 
-function reelInstruction(text: string): string {
+function reelInstruction(text: string, kind: 'text' | 'topic' = 'text'): string {
   return [
     'You are making a short teaching reel from the study text below.',
     'Return JSON only, with exactly this shape:',
@@ -1118,6 +1120,12 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
 
     if (!base64) {
       return json({ error: 'bad_input', message: 'No image was sent.', next: 'Pick the image again.' }, 400);
+    }
+
+    // 8 MB of base64 is about 6 MB of image: far more than a phone photo needs,
+    // and small enough that the model call has room to finish inside the limit.
+    if (base64.length > 8_000_000) {
+      return json({ error: 'too_large', message: 'That image is too large.', next: 'Try a smaller photo.' }, 413);
     }
 
     if (!apiKey) {

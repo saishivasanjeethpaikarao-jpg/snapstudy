@@ -60,6 +60,11 @@ export async function onRequestGet(context: { request: Request }): Promise<Respo
   const hit = CACHE.get(query);
   if (hit && Date.now() - hit.at < TTL_MS) return json(hit.body);
   const body = await openverse(query);
+  // Keep the cache small: a long-lived isolate would otherwise grow it forever.
+  if (CACHE.size > 200) {
+    const oldest = [...CACHE.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 50);
+    for (const [key] of oldest) CACHE.delete(key);
+  }
   CACHE.set(query, { at: Date.now(), body });
   return json(body);
 }

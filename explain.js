@@ -159,10 +159,17 @@
     var bestScore = -1;
     for (var i = 0; i < voices.length; i++) {
       var v = voices[i];
-      var name = ((v.name || '') + ' ' + (v.lang || '')).toLowerCase();
+      var vLang = (v.lang || '').toLowerCase();
+      var name = ((v.name || '') + ' ' + vLang).toLowerCase();
+      // Hard filter: NEVER pick a non-English/non-Hindi voice (e.g. Japanese, Korean, etc.)
+      if (isHinglish) {
+        if (!/^(en|hi)(-|$)/.test(vLang)) continue;
+      } else {
+        if (!/^en(-|$)/.test(vLang)) continue;
+      }
       var score = 0;
-      if (isHinglish && /en-in|hi-in/.test(name)) score += 45;
-      else if (!isHinglish && /^en(-|_)/i.test(v.lang || '')) score += 22;
+      if (isHinglish && /^(en-in|hi-in|hi)/.test(vLang)) score += 50;
+      else if (!isHinglish && /^en(-|_)/i.test(vLang)) score += 30;
       if (/natural|neural|online/.test(name)) score += 40;
       if (/aria|ava|jenny|sonia|samantha|neerja|libby|google/.test(name)) score += 18;
       if (/microsoft david|espeak|festival|compact/.test(name)) score -= 25;

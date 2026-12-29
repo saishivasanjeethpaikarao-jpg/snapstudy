@@ -702,3 +702,15 @@ button.chip2:active{transform:scale(.97)}
 .reel[data-style] .vdg .dga{fill:none;stroke:var(--d,#9fd0ff);stroke-width:2;stroke-linecap:round;stroke-dasharray:200;stroke-dashoffset:200;animation:dgdraw .7s ease-out forwards;animation-delay:.1s}
 @keyframes dgpop{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
 @keyframes dgdraw{to{stroke-dashoffset:0}}
+
+/* ---- welcome / sign-in: it should look like the app, not a web form ---- */
+#obBody .authart{width:112px;height:112px;margin:6px auto 20px}
+#obBody .authart .obimg{width:112px;height:112px;border-radius:30px;box-shadow:0 18px 44px rgba(0,0,0,.16),0 2px 8px rgba(0,0,0,.06);animation:obLogoIn .7s cubic-bezier(.2,.8,.25,1) both}
+@keyframes obLogoIn{from{opacity:0;transform:translateY(12px) scale(.92)}to{opacity:1;transform:none}}
+#obBody .obh{font-size:32px;line-height:1.1;letter-spacing:-.02em;margin:0 0 6px;text-align:center}
+#obBody .obsub{font-size:16.5px;line-height:1.4;color:#6e6e73;margin:0 0 26px;text-align:center}
+#obBody .gbtn{min-height:54px;font-size:17px;font-weight:600;border-radius:16px;box-shadow:0 8px 22px rgba(0,0,0,.10);transition:transform .12s ease,box-shadow .12s ease}
+#obBody .gbtn:active{transform:scale(.98);box-shadow:0 3px 10px rgba(0,0,0,.12)}
+#obBody #obSkip:active{opacity:.6}
+#obBody #obEmToggle{font-size:13.5px;color:#6e6e73;text-decoration:underline;text-underline-offset:3px}
+#obBody .obdisc{font-size:12px;line-height:1.55;color:#8e8e93;margin:22px auto 0;max-width:30ch;text-align:center}

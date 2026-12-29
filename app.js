@@ -787,8 +787,24 @@ const load=()=>{st=store.get(pkey(),{seen:0,a:{}})};
 const save=()=>store.set(pkey(),st);
 const pal=[['#2b1055','#7597de','#ff6ec7','#35d0ff'],['#134e5e','#71b280','#f7ff7a','#00c9ff'],['#42275a','#734b6d','#ff9a8b','#a18cd1'],['#0f2027','#2c5364','#43e97b','#38f9d7'],['#41295a','#2f0743','#f093fb','#f5576c'],['#1d2b64','#f8cdda','#ffd1ff','#6a82fb'],['#3a1c71','#d76d77','#ffaf7b','#5b86e5'],['#141e30','#243b55','#f7971e','#ffd200']];
 
-function visHTML(v){
+function diagramSVG(nodes,edges){
+ const N=(nodes||[]).map(x=>String(x||'').slice(0,38)).filter(Boolean).slice(0,6);
+ if(N.length<3)return '';
+ const bw=196,bh=44,gap=30,W=300,H=N.length*bh+(N.length-1)*gap+18;
+ const pos=N.map((_,i)=>({x:(i%2?W-bw-10:10),y:9+i*(bh+gap)}));
+ let e=(Array.isArray(edges)?edges:[]).filter(p=>Array.isArray(p)&&p.length>=2&&pos[p[0]]&&pos[p[1]]&&p[0]!==p[1]);
+ if(!e.length)e=N.slice(1).map((_,i)=>[i,i+1]);
+ let arrows='';
+ e.slice(0,8).forEach(p=>{const A=pos[p[0]],B=pos[p[1]],x1=A.x+bw/2,y1=A.y+(p[1]>p[0]?bh:0),x2=B.x+bw/2,y2=B.y+(p[1]>p[0]?0:bh);
+  arrows+=`<path class="dga" marker-end="url(#dgah)" d="M${x1} ${y1} C ${x1} ${y1+(p[1]>p[0]?22:-22)}, ${x2} ${y2+(p[1]>p[0]?-22:22)}, ${x2} ${y2}"/>`;});
+ let boxes='';
+ N.forEach((t,i)=>{const q=pos[i];boxes+=`<g class="dgn" style="animation-delay:${(.12+i*.16).toFixed(2)}s"><rect x="${q.x}" y="${q.y}" width="${bw}" height="${bh}" rx="14"/><text x="${q.x+bw/2}" y="${q.y+bh/2+5}" text-anchor="middle">${esc(t)}</text></g>`;});
+ return `<div class="vis vdg"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Diagram of this card"><defs><marker id="dgah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--d,#9fd0ff)"/></marker></defs>${arrows}${boxes}</svg></div>`;
+}
+function visHTML(v,draw){
  if(!v||!v.type)return '';
+ if(v.type==='diagram'&&draw)return diagramSVG(v.nodes,v.edges);
+ if(v.type==='process'&&draw)return diagramSVG((v.items||[]).slice(0,6),null);
  if(v.type==='process')return '<div class="vis">'+(v.items||[]).slice(0,5).map((s,i)=>`<div class="vstep" style="animation-delay:${.2+i*.55}s"><span class="vn">${i+1}</span><span>${esc(s)}</span></div>`).join('')+'</div>';
  if(v.type==='comparison')return `<div class="vis vcmp"><div class="vc"><b>${esc(v.a||'A')}</b>${(v.left||[]).slice(0,4).map((s,i)=>`<span style="animation-delay:${.3+i*.45}s">${esc(s)}</span>`).join('')}</div><div class="vc"><b>${esc(v.b||'B')}</b>${(v.right||[]).slice(0,4).map((s,i)=>`<span style="animation-delay:${.45+i*.45}s">${esc(s)}</span>`).join('')}</div></div>`;
  if(v.type==='list')return '<div class="vis">'+(v.items||[]).slice(0,6).map((s,i)=>`<div class="vli" style="animation-delay:${.15+i*.4}s"><i></i><span>${esc(s)}</span></div>`).join('')+'</div>';
@@ -1060,7 +1076,7 @@ function buildReader(jumpTo){
   let h='<div class="bg"></div><div class="in">';
   if(r.type==='concept'&&r.scene&&Array.isArray(r.scene.pieces)&&r.scene.pieces.length<6&&!r.demo&&!r.widget&&typeof autoScene==='function'&&r.en&&r.en.script&&String(r.id||'').charAt(0)==='u')r.scene=null;
   if(r.type==='concept'&&!r.scene&&!r.demo&&!r.widget&&(!r.vis||r.vis.type==='concept'||r.vis.type==='code')&&typeof autoScene==='function'&&r.en&&r.en.script)r.scene=autoScene(r.title,r.en.script,r.vis&&r.vis.type==='code'?r.vis.code:null,r.keys);
-  if(r.type==='concept'){h+=`<div class="tag">Concept ${i+1}${styName?`<span class="stn">${esc(styName)}</span>`:''}</div><h2>${esc(r.title)}</h2>`+(r.widget?`<div class="pill"><button class="on" data-m="w">Watch</button><button data-m="t">Try it</button></div>`:'')+`<div class="stage">${r.scene?sceneHTML(r.scene,r.title):(r.demo?demoHTML(r.demo):visHTML(r.vis))}</div>${r.scene?`<div class="sc sc1">${r.scene.steps?'<div class="scpath">'+r.scene.steps.map(st=>'<span class="scstep" data-t="'+st.t+'"><i></i>'+esc(st.label)+'</span>').join('')+'</div>':''}<span class="w1"></span></div>`:`<div class="sc">${esc(r.en.script).split(' ').map(w=>`<span class="w">${w} </span>`).join('')}</div>`}`+(!hasMp3(r)?'<div class="novoice">'+(r.en&&r.en.script&&voice?'Preparing voice\u2026':'Voice not available for this reel')+'</div>':'')+(r.id?`<div class="rail2"><button class="r2" data-share aria-label="Send this reel to a friend"><span class="ric">${ic('share',27)}</span></button><button class="r2${isSaved(lid(r.id))?' saved':''}" data-save="${lid(r.id)}" aria-label="Save this reel"><span class="ric">${ic('bm',27)}</span></button></div>`:'')}
+  if(r.type==='concept'){h+=`<div class="tag">Concept ${i+1}${styName?`<span class="stn">${esc(styName)}</span>`:''}</div><h2>${esc(r.title)}</h2>`+(r.widget?`<div class="pill"><button class="on" data-m="w">Watch</button><button data-m="t">Try it</button></div>`:'')+`<div class="stage">${r.scene?sceneHTML(r.scene,r.title):(r.demo?demoHTML(r.demo):visHTML(r.vis,!!sty))}</div>${r.scene?`<div class="sc sc1">${r.scene.steps?'<div class="scpath">'+r.scene.steps.map(st=>'<span class="scstep" data-t="'+st.t+'"><i></i>'+esc(st.label)+'</span>').join('')+'</div>':''}<span class="w1"></span></div>`:`<div class="sc">${esc(r.en.script).split(' ').map(w=>`<span class="w">${w} </span>`).join('')}</div>`}`+(!hasMp3(r)?'<div class="novoice">'+(r.en&&r.en.script&&voice?'Preparing voice\u2026':'Voice not available for this reel')+'</div>':'')+(r.id?`<div class="rail2"><button class="r2" data-share aria-label="Send this reel to a friend"><span class="ric">${ic('share',27)}</span></button><button class="r2${isSaved(lid(r.id))?' saved':''}" data-save="${lid(r.id)}" aria-label="Save this reel"><span class="ric">${ic('bm',27)}</span></button></div>`:'')}
   else{const o=r.en.options,retried=retryMap()[r.id];h+=`<div class="tag">Quick check${retried?' <span class="retrytag">&middot; retrying</span>':''}</div><h2>${esc(r.en.question)}</h2>`+(r.code?`<div class="qcode">${esc(r.code)}</div>`:'')+o.map((x,k)=>`<button class="opt" data-k="${k}">${esc(x)}</button>`).join('')+`<div class="ex">${esc(r.en.explain||'')}</div><div class="lock">Answer to continue</div>`}
   h+=`<button class="rep" data-rep="${i}">Report a mistake</button></div>`+(i===0?'<div class="hint">Swipe up for the next reel. Tap to pause, double-tap to like, hold to freeze.</div>':'');
   s.innerHTML=h;F.appendChild(s);hydrateVis(s);fitStage(s);

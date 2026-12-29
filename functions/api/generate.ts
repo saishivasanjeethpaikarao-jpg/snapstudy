@@ -655,7 +655,7 @@ type AppReel = { cards: AppCard[]; quiz: AppQuiz[]; style: string };
 // of the existing visual types fits.
 const REEL_STYLES = ['whiteboard_sketch', 'documentary', 'analogy_first', 'misconception', 'exam_drill'];
 
-const VIS_TYPES = ['list', 'process', 'comparison', 'formula', 'code', 'keyword', 'timeline', 'equation'];
+const VIS_TYPES = ['diagram', 'list', 'process', 'comparison', 'formula', 'code', 'keyword', 'timeline', 'equation'];
 
 function cleanList(value: unknown, max: number, itemMax: number): string[] {
   if (!Array.isArray(value)) return [];
@@ -672,6 +672,23 @@ function sanitizeVis(raw: unknown): Record<string, unknown> | null {
   const type = cleanString(vis.type, 20).toLowerCase();
   if (VIS_TYPES.indexOf(type) === -1) return null;
 
+  if (type === 'diagram') {
+    // A drawn card: a few labelled nodes and the arrows between them. Anything
+    // malformed is dropped and the card falls back to its text.
+    const nodes = cleanList(vis.nodes, 6, 40);
+    if (nodes.length < 3) return null;
+    const edges: [number, number][] = [];
+    for (const entry of Array.isArray(vis.edges) ? vis.edges : []) {
+      if (!Array.isArray(entry) || entry.length < 2) continue;
+      const from = Number(entry[0]);
+      const to = Number(entry[1]);
+      if (!Number.isInteger(from) || !Number.isInteger(to)) continue;
+      if (from < 0 || to < 0 || from >= nodes.length || to >= nodes.length || from === to) continue;
+      edges.push([from, to]);
+      if (edges.length >= 8) break;
+    }
+    return { type, nodes, edges: edges.length ? edges : nodes.slice(1).map((_, i) => [i, i + 1] as [number, number]) };
+  }
   if (type === 'list' || type === 'process') {
     const items = cleanList(vis.items, 5, 80);
     return items.length >= 2 ? { type, items } : null;
@@ -801,7 +818,8 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
     '- The last card lands the point: what the student should remember.',
     '- Each script is two or three short sentences that explain the idea, not just name it. 300 characters at most.',
     '- Plain simple English. No markdown, no emoji, no numbering inside the text.',
-    'How to choose the vis (it must serve the idea, not decorate it):',
+    'How to choose the vis (it must serve the idea, not decorate it). Prefer a diagram: a reel card should draw something, not print a caption.',
+    '  {"type":"diagram","nodes":["short label","short label","short label"],"edges":[[0,1],[1,2]]} for almost every idea: 3 to 6 labels of under 6 words each, and the arrows between them as index pairs',
     '  {"type":"process","items":["step 1","step 2","step 3"]} when the idea is a sequence',
     '  {"type":"comparison","a":"left label","b":"right label","left":["point"],"right":["point"]} when the idea is a contrast',
     '  {"type":"keyword","keyword":"one key term"} when one term is the idea',

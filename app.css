@@ -692,3 +692,13 @@ button.chip2:active{transform:scale(.97)}
    opacity, which clears 4.5:1 on every style palette (worst case 6.7:1). */
 .reel[data-style] .w{opacity:.78}
 .reel[data-style] .w.on{opacity:1}
+
+/* drawn card: nodes, labels and real connectors in the style's own palette */
+.reel[data-style] .vdg{width:100%;max-width:300px;margin:0 auto}
+.reel[data-style] .vdg svg{width:100%;height:auto;overflow:visible}
+.reel[data-style] .vdg .dgn rect{fill:rgba(255,255,255,.10);stroke:var(--c,#9fd0ff);stroke-width:1.6}
+.reel[data-style] .vdg .dgn text{fill:#fff;font-family:var(--fi,'Inter',sans-serif);font-size:12.5px;font-weight:600}
+.reel[data-style] .vdg .dgn{animation:dgpop .5s cubic-bezier(.2,.8,.25,1) both}
+.reel[data-style] .vdg .dga{fill:none;stroke:var(--d,#9fd0ff);stroke-width:2;stroke-linecap:round;stroke-dasharray:200;stroke-dashoffset:200;animation:dgdraw .7s ease-out forwards;animation-delay:.1s}
+@keyframes dgpop{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes dgdraw{to{stroke-dashoffset:0}}

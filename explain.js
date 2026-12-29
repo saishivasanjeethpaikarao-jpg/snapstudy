@@ -34,6 +34,9 @@
     titleEl: null,
     counterEl: null,
     abortCtrl: null,
+    beatTimers: [],
+    isSpeaking: false,
+    visitedSteps: {},
   };
 
   function el(tag, attrs, children) {
@@ -57,8 +60,20 @@
     return node;
   }
 
+  function clearBeatTimers() {
+    if (state.beatTimers && state.beatTimers.length) {
+      state.beatTimers.forEach(function (id) {
+        clearInterval(id);
+        clearTimeout(id);
+      });
+      state.beatTimers = [];
+    }
+    state.isSpeaking = false;
+  }
+
   function stopAutoPlay() {
     state.playing = false;
+    clearBeatTimers();
     if (state.playTimer) {
       clearInterval(state.playTimer);
       state.playTimer = null;
@@ -135,22 +150,84 @@
     var box = el('p', { class: 'ex-board-line' });
     if (!phrase || !text) {
       box.textContent = text || '';
-      return box;
+      return { node: box, extraHighlight: '' };
     }
     var lower = text.toLowerCase();
     var target = phrase.toLowerCase();
     var idx = lower.indexOf(target);
     if (idx === -1) {
-      box.appendChild(document.createTextNode(text + ' '));
-      box.appendChild(el('span', { class: 'ex-mark', text: phrase }));
-      return box;
+      box.textContent = text;
+      return { node: box, extraHighlight: phrase };
     }
     if (idx > 0) box.appendChild(document.createTextNode(text.slice(0, idx)));
     box.appendChild(el('span', { class: 'ex-mark', text: text.slice(idx, idx + phrase.length) }));
     if (idx + phrase.length < text.length) {
       box.appendChild(document.createTextNode(text.slice(idx + phrase.length)));
     }
-    return box;
+    return { node: box, extraHighlight: '' };
+  }
+
+  function buildTutorAvatar(speaking, bubbleText) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 64 64');
+    svg.setAttribute('width', '50');
+    svg.setAttribute('height', '50');
+    svg.setAttribute('aria-hidden', 'true');
+
+    function shape(tag, attrs) {
+      var n = document.createElementNS(ns, tag);
+      Object.keys(attrs).forEach(function (k) {
+        n.setAttribute(k, String(attrs[k]));
+      });
+      return n;
+    }
+
+    // Soft shoulders
+    svg.appendChild(shape('path', { d: 'M14 62 Q32 46 50 62 Z', fill: '#0071e3' }));
+    // Hair back
+    svg.appendChild(shape('circle', { cx: '32', cy: '29', r: '18', fill: '#1e293b' }));
+    // Face
+    svg.appendChild(shape('circle', { cx: '32', cy: '31', r: '14', fill: '#f8d2b4' }));
+    // Hair fringe
+    svg.appendChild(shape('path', { d: 'M18 27 Q24 14 38 16 Q46 18 46 27 Q36 21 18 27 Z', fill: '#1e293b' }));
+    // Cheeks
+    svg.appendChild(shape('circle', { cx: '24', cy: '34', r: '2.5', fill: '#f59e9e', opacity: '0.65' }));
+    svg.appendChild(shape('circle', { cx: '40', cy: '34', r: '2.5', fill: '#f59e9e', opacity: '0.65' }));
+    // Blinking eyes
+    var le = shape('ellipse', { cx: '27', cy: '30', rx: '2', ry: '2.4', fill: '#12203b', class: 'ex-eye' });
+    var re = shape('ellipse', { cx: '37', cy: '30', rx: '2', ry: '2.4', fill: '#12203b', class: 'ex-eye' });
+    svg.appendChild(le);
+    svg.appendChild(re);
+    // Mouth (animates when speaking)
+    var mouth = speaking
+      ? shape('ellipse', { cx: '32', cy: '38', rx: '3.6', ry: '2.6', fill: '#12203b', class: 'ex-mouth' })
+      : shape('path', { d: 'M27 37 Q32 41 37 37', fill: 'none', stroke: '#12203b', 'stroke-width': '2', 'stroke-linecap': 'round' });
+    svg.appendChild(mouth);
+
+    var wrap = el('div', { class: 'ex-avatar-wrap' + (speaking ? ' speaking' : '') }, [
+      bubbleText ? el('span', { class: 'ex-avatar-bubble', text: bubbleText }) : null,
+      el('div', { class: 'ex-avatar-ring' }, [el('div', { class: 'ex-avatar-inner' }, [svg])]),
+    ]);
+    return wrap;
+  }
+
+  function buildHandCircle(label) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 220 76');
+    svg.setAttribute('class', 'ex-circle-svg');
+    svg.setAttribute('aria-hidden', 'true');
+    var path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M18 42 C14 14, 198 6, 204 36 C210 64, 22 72, 16 40');
+    svg.appendChild(path);
+
+    return el('div', { class: 'ex-vis-keyword' }, [
+      el('span', { class: 'ex-circle-wrap' }, [
+        svg,
+        el('span', { text: label }),
+      ]),
+    ]);
   }
 
   function renderVisual(vis) {
@@ -219,7 +296,7 @@
       if (vis.note) wrap.appendChild(el('div', { class: 'ex-vis-note', text: vis.note }));
       return wrap;
     }
-    wrap.appendChild(el('div', { class: 'ex-vis-keyword', text: vis.keyword || 'Key idea' }));
+    wrap.appendChild(buildHandCircle(vis.keyword || 'Key idea'));
     return wrap;
   }
 
@@ -274,6 +351,7 @@
         state.explanation = result.data.explanation;
         state.isMock = Boolean(result.data.mock);
         state.stepIndex = 0;
+        state.visitedSteps = { 0: true };
         state.answered = null;
         state.phase = 'board';
         render();
@@ -335,6 +413,7 @@
   function goStep(nextIdx) {
     if (!state.explanation) return;
     stopSpeech();
+    clearBeatTimers();
     var total = state.explanation.steps.length;
     state.stepReelState = 'idle';
     state.stepReel = null;
@@ -346,6 +425,7 @@
       return;
     }
     state.stepIndex = nextIdx;
+    state.visitedSteps[nextIdx] = true;
     render();
     speakText(state.explanation.steps[nextIdx].say);
   }
@@ -506,7 +586,7 @@
   function renderLoading() {
     state.bodyEl.appendChild(
       el('div', { class: 'ex-loading' }, [
-        el('div', { class: 'ex-spinner', 'aria-hidden': 'true' }),
+        buildTutorAvatar(true, 'Visualizing...'),
         el('b', { text: 'Gemma is drawing your lesson…' }),
         el('p', {
           class: 'ex-sub',
@@ -603,18 +683,28 @@
   }
 
   function renderBoard() {
+    clearBeatTimers();
     var exp = state.explanation;
     var step = exp.steps[state.stepIndex];
+    state.visitedSteps[state.stepIndex] = true;
 
-    var dots = el('div', { class: 'ex-dots', 'aria-label': 'Step progress' });
-    exp.steps.forEach(function (_, i) {
-      dots.appendChild(
-        el('span', {
-          class: 'ex-dot' + (i === state.stepIndex ? ' on' : i < state.stepIndex ? ' done' : ''),
+    // Compact "Today's Path" trail with checkmarks for visited steps
+    var path = el('div', { class: 'ex-path', 'aria-label': "Today's path" });
+    exp.steps.forEach(function (s, i) {
+      var isCurrent = i === state.stepIndex;
+      var isDone = Boolean(state.visitedSteps[i]) && !isCurrent;
+      path.appendChild(
+        el('button', {
+          type: 'button',
+          class: 'ex-path-item' + (isCurrent ? ' on' : isDone ? ' done' : ''),
+          text: (isDone ? '✓ ' : String(i + 1) + '. ') + s.heading,
+          onClick: function () {
+            goStep(i);
+          },
         })
       );
     });
-    state.bodyEl.appendChild(dots);
+    state.bodyEl.appendChild(path);
 
     if (state.isMock) {
       state.bodyEl.appendChild(
@@ -622,21 +712,77 @@
       );
     }
 
+    // Live board text with character-by-character pencil tip animation
+    var boardResult = highlightSentence(step.board, step.highlight);
+    var liveBoardLine = el('p', { class: 'ex-board-line' });
+    var typedSpan = el('span', { text: '' });
+    var pencilSpan = el('span', { class: 'ex-pencil', text: '✏️', 'aria-hidden': 'true' });
+    liveBoardLine.appendChild(typedSpan);
+    liveBoardLine.appendChild(pencilSpan);
+
+    var extraChip = boardResult.extraHighlight
+      ? el('span', { class: 'ex-takeaway-pill', text: boardResult.extraHighlight })
+      : null;
+
     var canvas = el('div', { class: 'ex-canvas' }, [
       el('h3', { class: 'ex-step-heading', text: step.heading }),
-      highlightSentence(step.board, step.highlight),
+      liveBoardLine,
+      extraChip,
       renderVisual(step.visual),
     ]);
+
+    // Word-by-word karaoke caption strip + live animated tutor avatar
+    var words = (step.say || '').split(/\s+/).filter(Boolean);
+    var karaoke = el('div', { class: 'ex-karaoke' });
+    var wordSpans = words.map(function (w, idx) {
+      var sp = el('span', { class: 'ex-kword', text: (idx > 0 ? ' ' : '') + w });
+      karaoke.appendChild(sp);
+      return sp;
+    });
+
+    var avatarSlot = el('div', { style: 'flex:none' });
+    avatarSlot.appendChild(buildTutorAvatar(true, 'Drawing...'));
 
     var strip = el('div', { class: 'ex-strip' }, [
       state.topic.trim()
         ? el('div', { class: 'ex-you-pill', text: 'You: ' + state.topic.trim() })
         : null,
-      el('p', { class: 'ex-say' }, [
-        el('span', { class: 'ex-avatar', text: 'G', 'aria-hidden': 'true' }),
-        el('span', { text: step.say }),
-      ]),
+      el('div', { class: 'ex-say' }, [avatarSlot, karaoke]),
     ]);
+
+    // Animate board text character-by-character with pencil tip
+    var fullBoard = step.board || '';
+    var charIdx = 0;
+    var boardInterval = setInterval(function () {
+      charIdx = Math.min(fullBoard.length, charIdx + 2);
+      typedSpan.textContent = fullBoard.slice(0, charIdx);
+      if (charIdx >= fullBoard.length) {
+        clearInterval(boardInterval);
+        if (liveBoardLine.parentNode) {
+          liveBoardLine.parentNode.replaceChild(boardResult.node, liveBoardLine);
+        }
+      }
+    }, 28);
+    state.beatTimers.push(boardInterval);
+
+    // Animate word-by-word karaoke captions + avatar speaking state
+    var wordIdx = 0;
+    var wordInterval = setInterval(function () {
+      if (wordIdx < wordSpans.length) {
+        wordSpans[wordIdx].classList.add('on');
+        wordIdx += 1;
+      } else {
+        clearInterval(wordInterval);
+        avatarSlot.innerHTML = '';
+        avatarSlot.appendChild(
+          buildTutorAvatar(
+            false,
+            state.stepIndex === exp.steps.length - 1 ? 'Try the quiz!' : 'Ready for next?'
+          )
+        );
+      }
+    }, 185);
+    state.beatTimers.push(wordInterval);
 
     var boardCard = el('div', { class: 'ex-board-card' }, [canvas, strip]);
     boardCard.addEventListener(

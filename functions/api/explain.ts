@@ -669,7 +669,7 @@ function fixtureExplanation(topic: string, language: string): Explanation {
         heading: 'Not distance',
         board: 'Tilt matters more than distance from the Sun.',
         say: 'Most people think summer happens when Earth is closer to the Sun. Actually, our planet is tilted.',
-        highlight: 'planet is tilted',
+        highlight: 'Tilt matters more',
         visual: {
           type: 'comparison',
           a: 'Common guess',
@@ -680,9 +680,9 @@ function fixtureExplanation(topic: string, language: string): Explanation {
       },
       {
         heading: 'Torchlight test',
-        board: 'Direct beam = hot spot. Slanted beam = spread out.',
+        board: 'A straight beam heats one spot. A slanted beam spreads wide.',
         say: 'Shine a torch straight down and the light stays tight and bright. Tilt it, and the same light spreads wide.',
-        highlight: 'same light spreads wide',
+        highlight: 'spreads wide',
         visual: {
           type: 'process',
           items: ['Straight beam', 'Tighter energy', 'Warmer ground'],
@@ -690,9 +690,9 @@ function fixtureExplanation(topic: string, language: string): Explanation {
       },
       {
         heading: 'June tilt',
-        board: 'Northern half leans toward the Sun in June.',
+        board: 'In June, the northern half leans into direct sunlight.',
         say: 'Around June, the northern half leans into the Sun, so sunlight hits straight on and days stay warmer.',
-        highlight: 'sunlight hits straight on',
+        highlight: 'direct sunlight',
         visual: {
           type: 'keyword',
           keyword: 'Summer in June',
@@ -700,7 +700,7 @@ function fixtureExplanation(topic: string, language: string): Explanation {
       },
       {
         heading: 'Flip it',
-        board: 'Six months later, the southern half gets summer.',
+        board: 'Six months later, the two halves swap opposite seasons.',
         say: 'As Earth orbits, the tilt points the other way. Now the south leans in while the north cools down.',
         highlight: 'opposite seasons',
         visual: {

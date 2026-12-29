@@ -159,10 +159,17 @@
     var bestScore = -1;
     for (var i = 0; i < voices.length; i++) {
       var v = voices[i];
-      var name = ((v.name || '') + ' ' + (v.lang || '')).toLowerCase();
+      var vLang = (v.lang || '').toLowerCase();
+      var name = ((v.name || '') + ' ' + vLang).toLowerCase();
+      // Hard filter: NEVER pick a non-English/non-Hindi voice (e.g. Japanese, Korean, etc.)
+      if (isHinglish) {
+        if (!/^(en|hi)(-|$)/.test(vLang)) continue;
+      } else {
+        if (!/^en(-|$)/.test(vLang)) continue;
+      }
       var score = 0;
-      if (isHinglish && /en-in|hi-in/.test(name)) score += 45;
-      else if (!isHinglish && /^en(-|_)/i.test(v.lang || '')) score += 22;
+      if (isHinglish && /^(en-in|hi-in|hi)/.test(vLang)) score += 50;
+      else if (!isHinglish && /^en(-|_)/i.test(vLang)) score += 30;
       if (/natural|neural|online/.test(name)) score += 40;
       if (/aria|ava|jenny|sonia|samantha|neerja|libby|google/.test(name)) score += 18;
       if (/microsoft david|espeak|festival|compact/.test(name)) score -= 25;
@@ -356,38 +363,41 @@
       if (n) nodes.push(n);
     }
 
-    // Track bottom Y of Left & Right columns separately so ZERO nodes ever overlap!
-    var leftBottom = ROW_START_Y;
-    var rightBottom = ROW_START_Y + 36;
+    // Row-aligned 2-column layout so pairs share a clean baseline & zero arrows ever skim a node!
+    var rowTop = ROW_START_Y;
+    var rowMaxH = 0;
     state.layoutPositions = [];
 
     nodes.forEach(function (node, idx) {
-      var isRight = idx % 2 === 1;
-      var x = isRight ? COL_RIGHT_X : COL_LEFT_X;
-      var y = isRight ? rightBottom : leftBottom;
+      var col = idx % 2;
+      if (col === 0 && idx > 0) {
+        rowTop += rowMaxH + ROW_MIN_GAP;
+        rowMaxH = 0;
+      }
+      var x = col === 1 ? COL_RIGHT_X : COL_LEFT_X;
       node.style.left = x + 'px';
-      node.style.top = y + 'px';
-      var h = Math.max(260, node.offsetHeight || 340);
-      state.layoutPositions[idx] = { x: x, y: y, w: NODE_W, h: h };
-      if (isRight) rightBottom = y + h + ROW_MIN_GAP;
-      else leftBottom = y + h + ROW_MIN_GAP;
+      node.style.top = rowTop + 'px';
+      var h = Math.max(240, node.offsetHeight || 320);
+      if (h > rowMaxH) rowMaxH = h;
+      state.layoutPositions[idx] = { x: x, y: rowTop, w: NODE_W, h: h };
     });
 
+    var bottomAfterRows = nodes.length ? rowTop + rowMaxH + ROW_MIN_GAP : ROW_START_Y + 320;
     var checkEl = document.getElementById('exCheckNode');
     var checkPos = null;
     if (checkEl) {
-      var cy = Math.max(leftBottom, rightBottom) + 12;
+      var cy = bottomAfterRows + 12;
       var cx = 240;
       checkEl.style.left = cx + 'px';
       checkEl.style.top = cy + 'px';
       checkPos = { x: cx, y: cy, w: 360, h: checkEl.offsetHeight || 320 };
     }
 
-    var totalH = Math.max(leftBottom, rightBottom, checkPos ? checkPos.y + checkPos.h + 120 : 1100);
+    var totalH = Math.max(bottomAfterRows + 80, checkPos ? checkPos.y + checkPos.h + 120 : 1000);
     state.worldEl.style.height = totalH + 'px';
     state.worldEl.style.width = '920px';
 
-    // Re-draw curved outer-edge SVG connector arrows using exact measured boxes
+    // Re-draw curved outer-edge SVG connector arrows strictly through open gutters
     var linksSvg = state.worldEl.querySelector('.ex-links-svg');
     if (linksSvg) {
       linksSvg.setAttribute('viewBox', '0 0 920 ' + totalH);
@@ -395,25 +405,42 @@
       for (var l = 0; l < state.layoutPositions.length - 1; l++) {
         var a = state.layoutPositions[l];
         var b = state.layoutPositions[l + 1];
-        var x1, y1, x2, y2, cx1, cy1;
+        var d;
         if (b.x > a.x) {
-          x1 = a.x + a.w + 4;
-          y1 = a.y + 72;
-          x2 = b.x - 6;
-          y2 = b.y + 72;
-          cx1 = (x1 + x2) / 2;
-          cy1 = Math.min(y1, y2) - 48;
+          // Left -> Right within the same row: clean arc between outer edges
+          var x1 = a.x + a.w + 4;
+          var y1 = a.y + 72;
+          var x2 = b.x - 6;
+          var y2 = b.y + 72;
+          d = 'M ' + x1 + ' ' + y1 + ' Q ' + ((x1 + x2) / 2) + ' ' + (y1 - 44) + ', ' + x2 + ' ' + y2;
         } else {
-          x1 = a.x + a.w / 2;
-          y1 = a.y + a.h + 4;
-          x2 = b.x + b.w + 4;
-          y2 = b.y + 44;
-          cx1 = a.x + 80;
-          cy1 = b.y + 10;
+          // Right -> Next Row Left: route strictly through the open horizontal gutter!
+          var startX = a.x + a.w / 2;
+          var startY = a.y + a.h + 4;
+          var gutterY = b.y - ROW_MIN_GAP / 2;
+          var endX = b.x + b.w / 2;
+          var endY = b.y - 6;
+          d =
+            'M ' +
+            startX +
+            ' ' +
+            startY +
+            ' C ' +
+            startX +
+            ' ' +
+            gutterY +
+            ', ' +
+            endX +
+            ' ' +
+            gutterY +
+            ', ' +
+            endX +
+            ' ' +
+            endY;
         }
         linksSvg.appendChild(
           svgEl('path', {
-            d: 'M ' + x1 + ' ' + y1 + ' Q ' + cx1 + ' ' + cy1 + ', ' + x2 + ' ' + y2,
+            d: d,
             stroke: LINK_COLORS[l % LINK_COLORS.length],
             'stroke-dasharray': l % 2 === 1 ? '10 8' : '',
             class: 'ex-link-path',
@@ -1198,7 +1225,6 @@
           children.push(buildHandCircle(step.visual.keyword));
         }
 
-        children.push(buildStepPhotoSlot(step, idx));
         children.push(
           el('div', { class: 'ex-item-bar' }, [
             el('button', {

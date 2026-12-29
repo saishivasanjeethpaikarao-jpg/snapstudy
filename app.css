@@ -788,3 +788,15 @@ button.chip2:active{transform:scale(.97)}
 /* The wordmark reads as one lockup with the app icon, not a picture beside a label. */
 .brand{display:flex;align-items:center;gap:7px}
 .brand .brandicon{width:24px;height:24px;border-radius:6px;object-fit:cover;flex:none;display:block}
+
+/* Beat timeline: a slow camera toward the card's focal part, labels popping in
+   one at a time, the short line rising word by word, and a cut between cards. */
+@keyframes camIn{from{transform:scale(1)}to{transform:scale(1.14)}}
+@keyframes labelPop{from{opacity:0;transform:scale(.72)}to{opacity:1;transform:scale(1)}}
+@keyframes wordRise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+.reel.vb .stage > *{animation:none}
+.reel.vb .stage svg{transform-origin:var(--fx,50%) var(--fy,50%);animation:camIn var(--cdur,14s) ease-in-out both}
+.reel.vb .stage svg text.pop{animation:labelPop .42s cubic-bezier(.2,.8,.2,1) both;transform-box:fill-box;transform-origin:center}
+.reel.vb .sc .w.rise{display:inline-block;animation:wordRise .38s ease-out both}
+.reel.vb{transition:opacity .45s ease,transform .45s ease}
+.reel.vb:not(.live){opacity:.35;transform:scale(1.03)}

@@ -45,7 +45,8 @@
     playing: false,
     playTimer: null,
     beatTimers: [],
-    speakOn: false,
+    speakOn: true,
+    activeUtterance: null,
     answered: null,
     errorTitle: '',
     errorNext: '',
@@ -113,7 +114,38 @@
     }
   }
 
+  function pickNaturalVoice(lang) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    var voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    var isHinglish = lang === 'hinglish';
+    var preferred = isHinglish
+      ? ['neerja', 'heera', 'rishi', 'india', 'en-in', 'google हिन्दी', 'natural', 'neural']
+      : ['aria', 'ava', 'jenny', 'sonia', 'samantha', 'natural', 'neural', 'online', 'google us english', 'google uk english female', 'daniel'];
+    var best = null;
+    var bestScore = -1;
+    for (var i = 0; i < voices.length; i++) {
+      var v = voices[i];
+      var name = ((v.name || '') + ' ' + (v.lang || '')).toLowerCase();
+      var score = 0;
+      if (isHinglish && /en-in|hi-in/.test(name)) score += 40;
+      else if (!isHinglish && /^en(-|_)/i.test(v.lang || '')) score += 20;
+      if (/natural|neural|online/.test(name)) score += 35;
+      if (/aria|ava|jenny|sonia|samantha|neerja|google/.test(name)) score += 15;
+      for (var p = 0; p < preferred.length; p++) {
+        if (name.indexOf(preferred[p]) !== -1) score += preferred.length - p;
+      }
+      if (v.localService === false) score += 5;
+      if (score > bestScore) {
+        bestScore = score;
+        best = v;
+      }
+    }
+    return best;
+  }
+
   function stopSpeech() {
+    state.activeUtterance = null;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -123,17 +155,84 @@
     }
   }
 
-  function speakText(text) {
-    if (!state.speakOn || !text) return;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  function speakSynced(text, wordSpans, onDone) {
+    if (!state.speakOn || !text) return false;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
     stopSpeech();
     try {
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = state.language === 'hinglish' ? 'en-IN' : 'en-US';
-      u.rate = 0.98;
+      var voice = pickNaturalVoice(state.language);
+      if (voice) {
+        u.voice = voice;
+        u.lang = voice.lang;
+      } else {
+        u.lang = state.language === 'hinglish' ? 'en-IN' : 'en-US';
+      }
+      u.rate = 0.96;
+      u.pitch = 1.03;
+      var gotBoundary = false;
+
+      // Map character offsets to word span indexes for exact voice-to-caption sync
+      var wordOffsets = [];
+      var cursor = 0;
+      var parts = text.split(/\s+/).filter(Boolean);
+      for (var i = 0; i < parts.length; i++) {
+        var pos = text.indexOf(parts[i], cursor);
+        if (pos === -1) pos = cursor;
+        wordOffsets.push(pos);
+        cursor = pos + parts[i].length;
+      }
+
+      u.onboundary = function (ev) {
+        if (!wordSpans || !wordSpans.length) return;
+        gotBoundary = true;
+        var idx = ev.charIndex || 0;
+        var active = 0;
+        for (var j = 0; j < wordOffsets.length; j++) {
+          if (wordOffsets[j] <= idx + 1) active = j;
+          else break;
+        }
+        for (var k = 0; k <= active && k < wordSpans.length; k++) {
+          wordSpans[k].classList.add('on');
+        }
+      };
+
+      u.onend = function () {
+        if (state.activeUtterance !== u) return;
+        state.activeUtterance = null;
+        if (onDone) onDone();
+      };
+      u.onerror = function () {
+        if (state.activeUtterance !== u) return;
+        state.activeUtterance = null;
+        if (onDone) onDone();
+      };
+
+      state.activeUtterance = u;
       window.speechSynthesis.speak(u);
+
+      // Fallback timer sync if this browser voice doesn't emit onboundary events
+      var fallbackTimer = setTimeout(function () {
+        if (gotBoundary || state.activeUtterance !== u) return;
+        var w = 0;
+        var iv = setInterval(function () {
+          if (state.activeUtterance !== u) {
+            clearInterval(iv);
+            return;
+          }
+          if (w < wordSpans.length) {
+            wordSpans[w].classList.add('on');
+            w += 1;
+          } else {
+            clearInterval(iv);
+          }
+        }, 210);
+        state.beatTimers.push(iv);
+      }, 450);
+      state.beatTimers.push(fallbackTimer);
+      return true;
     } catch (e) {
-      // ignore
+      return false;
     }
   }
 
@@ -646,8 +745,7 @@
     if (!step) return;
     var slot = NODE_SLOTS[idx] || { x: 100, y: 140 + idx * 420 };
     focusNode(slot.x, slot.y, 350, 360);
-    speakText(step.say);
-    updateDock(true, 'Drawing...', step.say);
+    updateDock(true, 'Speaking...', step.say);
 
     var typedSpan = document.getElementById('exTyped-' + idx);
     var liveLine = document.getElementById('exLiveLine-' + idx);
@@ -669,22 +767,24 @@
     }
 
     var wordSpans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
-    var wordIdx = 0;
-    var wordInterval = setInterval(function () {
-      if (wordIdx < wordSpans.length) {
-        wordSpans[wordIdx].classList.add('on');
-        wordIdx += 1;
-      } else {
-        clearInterval(wordInterval);
-        updateDock(
-          false,
-          idx === state.explanation.steps.length - 1 ? 'Quiz next!' : 'Keep going?',
-          step.say,
-          true
-        );
-      }
-    }, 155);
-    state.beatTimers.push(wordInterval);
+    var finishLabel = idx === state.explanation.steps.length - 1 ? 'Quiz next!' : 'Keep going?';
+    var voiceStarted = speakSynced(step.say, wordSpans, function () {
+      updateDock(false, finishLabel, step.say, true);
+    });
+
+    if (!voiceStarted) {
+      var wordIdx = 0;
+      var wordInterval = setInterval(function () {
+        if (wordIdx < wordSpans.length) {
+          wordSpans[wordIdx].classList.add('on');
+          wordIdx += 1;
+        } else {
+          clearInterval(wordInterval);
+          updateDock(false, finishLabel, step.say, true);
+        }
+      }, 155);
+      state.beatTimers.push(wordInterval);
+    }
   }
 
   function toggleAutoWrite() {
@@ -1157,10 +1257,21 @@
             text: state.speakOn ? 'Voice On' : 'Voice',
             onClick: function () {
               state.speakOn = !state.speakOn;
-              if (!state.speakOn) stopSpeech();
-              else {
+              if (!state.speakOn) {
+                stopSpeech();
+                updateDock(false, 'Muted', null, true);
+              } else {
                 var cur = state.explanation.steps[Math.max(0, state.revealedCount - 1)];
-                if (cur) speakText(cur.say);
+                var spans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
+                if (cur) {
+                  spans.forEach(function (s) {
+                    s.classList.remove('on');
+                  });
+                  updateDock(true, 'Speaking...', cur.say);
+                  speakSynced(cur.say, spans, function () {
+                    updateDock(false, 'Keep going?', cur.say, true);
+                  });
+                }
               }
               updateDockControls();
             },

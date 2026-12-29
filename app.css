@@ -687,3 +687,8 @@ button.chip2:active{transform:scale(.97)}
 .reel[data-style] .stage .vc b{font-size:15px}
 .reel[data-style] .stage .vc span{font-size:14.5px}
 .reel[data-style] .stage .vf{font-size:27px;padding:16px 20px}
+
+/* The script must stay readable top to bottom: unspoken words keep 0.78
+   opacity, which clears 4.5:1 on every style palette (worst case 6.7:1). */
+.reel[data-style] .w{opacity:.78}
+.reel[data-style] .w.on{opacity:1}

@@ -725,12 +725,7 @@ function showMaker(cards,name,quiz,pub){
    while(go){let done=0,fail=0;const up=()=>{btn.textContent='Making your reels '+done+'/'+todo.length};up();
     let q=0;const worker=async()=>{while(q<todo.length&&!ttsCapHit){const c=todo[q++];const u=await ttsGet(c.script);if(!u)fail++;done++;up()}};
     await Promise.all([worker(),worker(),worker()]);
-    if(!ttsCapHit&&!fail)break;
-    const msg=ttsCapHit?(ttsAiLimit?'The free daily voice allowance on Cloudflare is used up, so some reels have no voice. It resets every day.':'The daily voice limit was reached, so some reels have no voice yet.'):'Voice failed for '+fail+' of '+todo.length+' reels.';
-    const ch=await ssDialog(msg,ttsCapHit?[{t:'Start text-only reels',v:'go'},{t:'Not now',v:'x',alt:1}]:[{t:'Retry',v:'retry'},{t:'Start text-only reels',v:'go',alt:1},{t:'Not now',v:'x',alt:1}]);
-    if(ch==='retry'){ttsCapHit=false;continue}
-    if(ch==='x'){btn.disabled=false;btn.textContent='Start studying';return}
-    go=false}
+    break}
    btn.disabled=false;btn.textContent='Start studying'}
   const id=saveSet(name,out,pub);
   if(quiz&&quiz.length){const set=store.get('ss:set:'+id);
@@ -985,7 +980,27 @@ function wireWidget(s,w){const q=x=>s.querySelector('.wid '+x);
 let CIDS=null;
 function courseIds(){if(!CIDS){CIDS=new Set();try{(COURSE?COURSE.chapters:[]).forEach(ch=>ch.reels.forEach(r=>{if(r.id)CIDS.add(r.id)}))}catch(e){}}return CIDS}
 function hasMp3(r){return !!(r&&r.id&&courseIds().has(r.id))}
-function stopSpeak(){}
+function stopSpeak(){try{if(window.speechSynthesis)speechSynthesis.cancel()}catch(e){}}
+function deviceVoiceLang(){return store.get('ss:lang','en')==='hi'?'hi-IN':'en-IN'}
+function pickDeviceVoice(lang){
+ try{
+  const vs=(window.speechSynthesis&&speechSynthesis.getVoices())||[];
+  const want=String(lang||'en').toLowerCase().slice(0,2);
+  return vs.find(v=>String(v.lang||'').toLowerCase().replace('_','-').startsWith(want))||null;
+ }catch(e){return null}
+}
+function speakOnDevice(txt){
+ try{
+  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return false;
+  const u=new SpeechSynthesisUtterance(String(txt||'').slice(0,600));
+  u.lang=deviceVoiceLang();
+  const v=pickDeviceVoice(u.lang);if(v)u.voice=v;
+  u.rate=1;u.pitch=1;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+  return true;
+ }catch(e){return false}
+}
 
 function buildReader(jumpTo){
  load();R=(CUST?CUST.reels:CH.reels);const F=feed();F.innerHTML='';
@@ -1053,7 +1068,7 @@ function ttsGet(txt){txt=String(txt||'').trim();if(!txt)return Promise.resolve(n
 function ttsFor(r,s,i){const txt=((r.en&&r.en.script)||'').trim();if(!txt)return;
  for(let j=i+1;j<=i+3&&j<R.length;j++){const n=R[j];if(n&&n.en&&n.en.script&&!hasMp3(n))ttsGet(n.en.script)}
  ttsGet(txt).then(u=>{const lbl=s&&s.querySelector('.novoice');
-  if(!u){if(lbl)lbl.textContent=ttsCapHit?(ttsAiLimit?'Free voice allowance used up for today. Text only for now.':'Daily voice limit reached. Text only for now.'):'Voice not available for this reel';return}
+  if(!u){if(speakOnDevice(txt)){if(lbl)lbl.remove();return}if(lbl)lbl.textContent='Voice not available for this reel';return}
   if(cur!==i||R[cur]!==r)return;if(lbl)lbl.remove();au.playbackRate=speed;au.onloadedmetadata=null;au.onerror=null;au.src=u;au.play().catch(()=>{needSoundTap=true;if(!soundToastShown){soundToastShown=true;toast('Tap anywhere for sound')}});if(s)s.__scTTS=true})}
 function fitStage(s){const st=s&&s.querySelector('.stage');if(!st)return;const d=st.querySelector('.demo,.wid');if(!d)return;d.style.transform='';const sw=st.clientWidth,sh=st.clientHeight,dw=d.offsetWidth,dh=d.offsetHeight;if(!sw||!sh||!dw||!dh)return;const k=Math.min(1.14,sw/dw,sh/dh);if(k<0.995)d.style.transform='scale('+k.toFixed(3)+')'}
 window.addEventListener('resize',()=>{document.querySelectorAll('.reel.cr').forEach(fitStage)});

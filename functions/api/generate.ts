@@ -1,6 +1,610 @@
-export const onRequest = async (): Promise<Response> => {
-  return new Response(JSON.stringify({ status: "ok", echo: true }), {
-    status: 200,
-    headers: { "content-type": "application/json; charset=utf-8" },
-  });
+// Cloudflare Pages Function: POST /api/generate
+//
+// Two modes, one endpoint, so the browser has a single place to talk to:
+//   { mode: "extract", imageBase64, mimeType }  ->  { text }        image read as plain text
+//   { mode: "reel", text }                      ->  { reel }        five cards + one quiz question
+//
+// The key is read from env.GEMMA_API_KEY (set in the Cloudflare dashboard, or in
+// .dev.vars for local runs). It never leaves the server and never appears in a URL.
+
+type Env = {
+  GEMMA_API_KEY?: string;
+  GEMMA_MODEL_PRIMARY?: string;
+  GEMMA_MODEL_FALLBACK?: string;
 };
+
+const API_ROOT = 'https://generativelanguage.googleapis.com/v1beta';
+const UPLOAD_ROOT = 'https://generativelanguage.googleapis.com/upload/v1beta';
+const DEFAULT_PRIMARY = 'gemma-4-26b-a4b-it';
+const DEFAULT_FALLBACK = 'gemma-4-31b-it';
+
+// ---------- types ----------
+
+type Card = { title: string; caption: string };
+type QuizQuestion = { question: string; options: string[]; answerIndex: number; explanation: string };
+type Reel = { title: string; cards: Card[]; quiz: QuizQuestion[] };
+
+type FailureKind = 'busy' | 'image_not_accepted' | 'key_rejected' | 'unusable' | 'bad_input';
+
+type ResponsePart = { text?: string; thought?: boolean };
+type GenerateResponse = {
+  candidates?: Array<{ content?: { parts?: ResponsePart[] } }>;
+  promptFeedback?: { blockReason?: string };
+  error?: { message?: string; status?: string };
+};
+
+type TextPart = { text: string };
+type InlinePart = { inlineData: { mimeType: string; data: string } };
+type FilePart = { file_data: { mime_type: string; file_uri: string } };
+type Part = TextPart | InlinePart | FilePart;
+
+class GemmaError extends Error {
+  kind: FailureKind;
+  detail: string;
+
+  constructor(kind: FailureKind, detail?: string) {
+    super(kind);
+    this.kind = kind;
+    this.detail = detail || '';
+  }
+}
+
+// ---------- failures, as one sentence and one next action ----------
+
+const MESSAGES: Record<FailureKind, { message: string; next: string; status: number }> = {
+  busy: {
+    message: 'Gemma is busy right now. Your page is still here.',
+    next: 'Tap Generate again in a moment.',
+    status: 503,
+  },
+  image_not_accepted: {
+    message: 'Gemma would not accept this image.',
+    next: 'Try a sharper photo, or export the page as a PNG or JPG and upload that.',
+    status: 422,
+  },
+  key_rejected: {
+    message: 'The API key was rejected.',
+    next: 'Check GEMMA_API_KEY in the Cloudflare settings and redeploy.',
+    status: 401,
+  },
+  unusable: {
+    message: 'The model answered with something we could not read.',
+    next: 'Tap Generate again to get a fresh answer.',
+    status: 502,
+  },
+  bad_input: {
+    message: 'That page came through empty.',
+    next: 'Pick the image again.',
+    status: 400,
+  },
+};
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
+
+function failureResponse(error: unknown): Response {
+  const kind = ((error as { kind?: FailureKind })?.kind || 'unusable') as FailureKind;
+  const entry = MESSAGES[kind] || MESSAGES.unusable;
+  const detail = (error as { detail?: string })?.detail;
+  // The detail goes to the Cloudflare log, never to the screen.
+  console.error('[gemma] ' + kind + ': ' + (detail || String(error)));
+  return json({ error: kind, message: entry.message, next: entry.next }, entry.status);
+}
+
+// ---------- Gemma client ----------
+
+function models(env: Env): string[] {
+  const primary = (env.GEMMA_MODEL_PRIMARY || DEFAULT_PRIMARY).trim();
+  const fallback = (env.GEMMA_MODEL_FALLBACK || DEFAULT_FALLBACK).trim();
+  return primary === fallback ? [primary] : [primary, fallback];
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Short exponential backoff with jitter: about 400ms, then about 900ms.
+function backoffMs(attempt: number): number {
+  return 400 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
+}
+
+function classify(status: number, body: GenerateResponse | null): GemmaError {
+  const message = (body && body.error && body.error.message) || 'HTTP ' + status;
+  const reason = (body && body.error && body.error.status) || '';
+  if (status === 401 || status === 403) return new GemmaError('key_rejected', message);
+  // Google reports a bad key as 400, so check the message before the image cases.
+  if (/API key not valid|API_KEY_INVALID|API key expired/i.test(message)) {
+    return new GemmaError('key_rejected', message);
+  }
+  if (status === 429 || status >= 500) return new GemmaError('busy', message);
+  if (status === 400 && /INVALID_ARGUMENT/i.test(reason + ' ' + message)) {
+    return new GemmaError('image_not_accepted', message);
+  }
+  if (status === 400) return new GemmaError('image_not_accepted', message);
+  return new GemmaError('unusable', message);
+}
+
+async function callGenerateContent(options: {
+  apiKey: string;
+  model: string;
+  parts: Part[];
+  jsonMode: boolean;
+}): Promise<{ status: number; body: GenerateResponse | null }> {
+  const url = API_ROOT + '/models/' + encodeURIComponent(options.model) + ':generateContent';
+
+  const generationConfig: Record<string, unknown> = {
+    maxOutputTokens: 4096,
+    thinkingConfig: { thinkingLevel: 'minimal' },
+  };
+  if (options.jsonMode) generationConfig.responseMimeType = 'application/json';
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      // The key travels in the header only. Never in the URL.
+      'x-goog-api-key': options.apiKey,
+    },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: options.parts }],
+      generationConfig,
+    }),
+  });
+
+  let body: GenerateResponse | null = null;
+  try {
+    body = (await res.json()) as GenerateResponse;
+  } catch (error) {
+    body = null;
+  }
+  return { status: res.status, body };
+}
+
+// Keep only real answer text. Parts flagged thought:true are the model's own
+// reasoning and must never reach the screen or the JSON parser.
+function textFromResponse(body: GenerateResponse | null): string {
+  const candidate = body && body.candidates && body.candidates[0];
+  if (!candidate || !candidate.content) return '';
+  const parts = candidate.content.parts || [];
+  return parts
+    .filter((part) => typeof part.text === 'string' && part.thought !== true)
+    .map((part) => part.text as string)
+    .join('')
+    .trim();
+}
+
+// 429 / 5xx: retry the same model twice, then let the caller fail over.
+async function generateOnce(options: {
+  apiKey: string;
+  model: string;
+  parts: Part[];
+  jsonMode: boolean;
+}): Promise<GenerateResponse> {
+  let attempt = 0;
+  for (;;) {
+    const result = await callGenerateContent(options);
+    if (result.status === 200) {
+      const blocked = result.body && result.body.promptFeedback && result.body.promptFeedback.blockReason;
+      if (blocked) throw new GemmaError('unusable', 'blocked: ' + blocked);
+      return result.body as GenerateResponse;
+    }
+    const error = classify(result.status, result.body);
+    if (error.kind === 'busy' && attempt < 2) {
+      await sleep(backoffMs(attempt));
+      attempt += 1;
+      continue;
+    }
+    throw error;
+  }
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// Uploads the image with the Files API and returns a file reference part.
+// Used only when an inline image is rejected with 400 INVALID_ARGUMENT.
+async function uploadImageToFilesApi(options: {
+  apiKey: string;
+  base64: string;
+  mimeType: string;
+}): Promise<FilePart> {
+  const bytes = base64ToBytes(options.base64);
+
+  const startRes = await fetch(UPLOAD_ROOT + '/files?uploadType=resumable', {
+    method: 'POST',
+    headers: {
+      'x-goog-api-key': options.apiKey,
+      'X-Goog-Upload-Protocol': 'resumable',
+      'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(bytes.length),
+      'X-Goog-Upload-Header-Content-Type': options.mimeType,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ file: { display_name: 'page-image' } }),
+  });
+
+  const uploadUrl = startRes.headers.get('x-goog-upload-url');
+  if (!startRes.ok || !uploadUrl) {
+    throw new GemmaError('image_not_accepted', 'upload start failed: HTTP ' + startRes.status);
+  }
+
+  const uploadRes = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Length': String(bytes.length),
+      'X-Goog-Upload-Offset': '0',
+      'X-Goog-Upload-Command': 'upload, finalize',
+    },
+    body: bytes,
+  });
+
+  let uploadBody: { file?: { uri?: string; mimeType?: string } } | null = null;
+  try {
+    uploadBody = (await uploadRes.json()) as { file?: { uri?: string; mimeType?: string } };
+  } catch (error) {
+    uploadBody = null;
+  }
+
+  const file = uploadBody && uploadBody.file;
+  if (!uploadRes.ok || !file || !file.uri) {
+    throw new GemmaError('image_not_accepted', 'upload failed: HTTP ' + uploadRes.status);
+  }
+
+  return {
+    file_data: {
+      mime_type: file.mimeType || options.mimeType,
+      file_uri: file.uri,
+    },
+  };
+}
+
+// Image request: inline first, then the Files API, then the failover model.
+async function askAboutImage(options: {
+  env: Env;
+  apiKey: string;
+  base64: string;
+  mimeType: string;
+  instruction: string;
+}): Promise<GenerateResponse> {
+  let lastError: GemmaError = new GemmaError('unusable', 'no attempt made');
+
+  for (const model of models(options.env)) {
+    // Attempt 1: the image inline in the request body.
+    try {
+      return await generateOnce({
+        apiKey: options.apiKey,
+        model,
+        jsonMode: false,
+        parts: [
+          { inlineData: { mimeType: options.mimeType, data: options.base64 } },
+          { text: options.instruction },
+        ],
+      });
+    } catch (error) {
+      const failure = error as GemmaError;
+      lastError = failure;
+      if (failure.kind === 'key_rejected') throw failure;
+    }
+
+    // Attempt 2: the same model, image uploaded through the Files API.
+    try {
+      const filePart = await uploadImageToFilesApi({
+        apiKey: options.apiKey,
+        base64: options.base64,
+        mimeType: options.mimeType,
+      });
+      return await generateOnce({
+        apiKey: options.apiKey,
+        model,
+        jsonMode: false,
+        parts: [filePart, { text: options.instruction }],
+      });
+    } catch (error) {
+      const failure = error as GemmaError;
+      lastError = failure;
+      if (failure.kind === 'key_rejected') throw failure;
+    }
+  }
+
+  throw lastError;
+}
+
+// Text request with model failover.
+async function askText(options: {
+  env: Env;
+  apiKey: string;
+  instruction: string;
+  jsonMode: boolean;
+}): Promise<GenerateResponse> {
+  let lastError: GemmaError = new GemmaError('unusable', 'no attempt made');
+
+  for (const model of models(options.env)) {
+    try {
+      return await generateOnce({
+        apiKey: options.apiKey,
+        model,
+        jsonMode: options.jsonMode,
+        parts: [{ text: options.instruction }],
+      });
+    } catch (error) {
+      const failure = error as GemmaError;
+      lastError = failure;
+      if (failure.kind === 'key_rejected') throw failure;
+    }
+  }
+
+  throw lastError;
+}
+
+// ---------- prompts ----------
+
+const EXTRACT_INSTRUCTION = [
+  'You are reading a photo of a study page: a slide, a textbook page, or a page of notes.',
+  'Write out what the page teaches as plain text, in the order it appears.',
+  'Include the headings, the key terms, any formulas, and any diagram labels you can read.',
+  'Only use what is actually visible in the image. Do not add outside facts and do not explain anything.',
+  'If part of the page is unreadable, write [unclear] there.',
+  'Answer with the plain text only. No JSON, no markdown, no preamble.',
+].join(' ');
+
+function reelInstruction(text: string): string {
+  return [
+    'You are making a short teaching reel from the study text below.',
+    'Return JSON only, with exactly this shape:',
+    '{"title":"short title, max 60 characters","cards":[{"title":"3-6 word heading","caption":"1-2 sentences, max 220 characters"}],"quiz":[{"question":"one question","options":["option 1","option 2","option 3","option 4"],"answerIndex":0,"explanation":"one sentence"}]}',
+    'Rules:',
+    '- exactly 5 cards.',
+    '- Each card teaches one idea and is understandable on its own, spoken aloud.',
+    '- Plain, simple English. No markdown, no emoji, no numbering inside the captions.',
+    '- Exactly one quiz question with exactly 4 options. answerIndex is 0-based and points at the correct option.',
+    '- The explanation is one sentence saying why the answer is right.',
+    '- Use only the facts in the text below.',
+    '',
+    'Study text:',
+    '"""',
+    text,
+    '"""',
+  ].join('\n');
+}
+
+const REPAIR_INSTRUCTION =
+  'The text below was meant to be a JSON object and it is not valid JSON. ' +
+  'Return the same content as valid JSON only. No code fences, no explanation, no extra keys. ' +
+  'Shape: {"title":"...","cards":[{"title":"...","caption":"..."}],"quiz":[{"question":"...","options":["...","...","...","..."],"answerIndex":0,"explanation":"..."}]}';
+
+// ---------- JSON parsing and shape checks ----------
+
+// Strips code fences and any prose around the object, then parses.
+function parseJsonLoose(raw: string): unknown {
+  let text = (raw || '').trim();
+  if (!text) return null;
+
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence && fence[1]) text = fence[1].trim();
+
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) return null;
+
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch (error) {
+    return null;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function cleanString(value: unknown, max: number): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function normalizeAnswerIndex(question: Record<string, unknown>, options: string[]): number {
+  const raw = question.answerIndex;
+  if (typeof raw === 'string' && /^[A-Da-d]$/.test(raw.trim())) {
+    return raw.trim().toUpperCase().charCodeAt(0) - 65;
+  }
+  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) {
+    const value = Number(raw.trim());
+    return value > 3 && value <= 4 ? value - 1 : value;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    // A 1-based answer slipping through is common; 4 can only mean the last option.
+    return raw > 3 && raw <= 4 ? raw - 1 : raw;
+  }
+  const answerText = question.answer;
+  if (typeof answerText === 'string') {
+    const found = options.findIndex(
+      (option) => option.toLowerCase() === answerText.trim().toLowerCase()
+    );
+    if (found !== -1) return found;
+  }
+  return -1;
+}
+
+type ValidationResult = { ok: true; value: Reel } | { ok: false; problems: string[] };
+
+function validateReel(raw: unknown): ValidationResult {
+  const record = asRecord(raw);
+  if (!record) return { ok: false, problems: ['not an object'] };
+
+  const problems: string[] = [];
+  const title = cleanString(record.title, 80);
+
+  const cards: Card[] = [];
+  if (Array.isArray(record.cards)) {
+    for (const entry of record.cards) {
+      const card = asRecord(entry);
+      if (!card) continue;
+      const caption = cleanString(card.caption !== undefined ? card.caption : card.text, 320);
+      if (!caption) continue;
+      cards.push({ title: cleanString(card.title, 60), caption });
+    }
+  }
+  if (cards.length < 3) problems.push('needs at least 3 usable cards, got ' + cards.length);
+  if (cards.length > 7) cards.length = 7;
+
+  const questions: QuizQuestion[] = [];
+  const rawQuiz = Array.isArray(record.quiz) ? record.quiz : record.quiz ? [record.quiz] : [];
+  for (const entry of rawQuiz) {
+    const item = asRecord(entry);
+    if (!item) continue;
+    const question = cleanString(item.question, 220);
+    const options = (Array.isArray(item.options) ? item.options : [])
+      .map((option) => cleanString(option, 140))
+      .filter(Boolean);
+    const answerIndex = normalizeAnswerIndex(item, options);
+    const explanation = cleanString(item.explanation, 220);
+    if (!question || options.length !== 4) continue;
+    if (answerIndex < 0 || answerIndex > 3) continue;
+    questions.push({ question, options, answerIndex, explanation });
+  }
+  if (questions.length < 1) {
+    problems.push('needs one quiz question with 4 options and a valid answerIndex');
+  }
+
+  if (problems.length > 0) return { ok: false, problems };
+
+  // Keep it to a single question, which is what the screen shows.
+  return {
+    ok: true,
+    value: { title: title || 'Quick lesson', cards, quiz: [questions[0]] },
+  };
+}
+
+// ---------- demo fixture, only when no key is set ----------
+
+const FIXTURE_TEXT = [
+  'Photosynthesis. Green plants make their own food.',
+  'Chlorophyll in the chloroplast traps sunlight.',
+  'Water rises from the roots. Carbon dioxide enters through the stomata.',
+  'Light energy splits water and releases oxygen.',
+  'The plant stores the food it makes as glucose.',
+].join('\n');
+
+const FIXTURE_REEL: Reel = {
+  title: 'Photosynthesis in one minute',
+  cards: [
+    { title: 'Plants make food', caption: 'A green leaf is a small factory. It builds its own food instead of eating.' },
+    { title: 'Sunlight is trapped', caption: 'Chlorophyll, the green pigment inside the chloroplast, catches sunlight.' },
+    { title: 'Two things go in', caption: 'Water comes up from the roots, and carbon dioxide comes in through the stomata.' },
+    { title: 'Oxygen comes out', caption: 'Light energy splits water apart, and the oxygen the plant does not need leaves the leaf.' },
+    { title: 'Food is stored', caption: 'The plant packs the food it made into glucose, which it can use later.' },
+  ],
+  quiz: [
+    {
+      question: 'Where does the carbon dioxide a leaf uses come from?',
+      options: ['The roots', 'The stomata', 'The chloroplast', 'The glucose'],
+      answerIndex: 1,
+      explanation: 'Carbon dioxide enters the leaf through the stomata, the small openings on its surface.',
+    },
+  ],
+};
+
+// ---------- the handler ----------
+
+export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
+  const { request, env } = context;
+
+  let payload: { mode?: string; imageBase64?: string; mimeType?: string; text?: string } | null = null;
+  try {
+    payload = (await request.json()) as {
+      mode?: string;
+      imageBase64?: string;
+      mimeType?: string;
+      text?: string;
+    };
+  } catch (error) {
+    payload = null;
+  }
+
+  const apiKey = (env.GEMMA_API_KEY || '').trim();
+  const mode = payload && payload.mode === 'reel' ? 'reel' : 'extract';
+
+  if (mode === 'extract') {
+    const base64 = String((payload && payload.imageBase64) || '').replace(/^data:[^,]*,/, '');
+    const mimeType = String((payload && payload.mimeType) || 'image/jpeg');
+
+    if (!base64) {
+      return json({ error: 'bad_input', message: 'No image was sent.', next: 'Pick the image again.' }, 400);
+    }
+
+    if (!apiKey) {
+      // No key: clearly marked demo text, so the flow can still be shown.
+      return json({ mock: true, text: FIXTURE_TEXT });
+    }
+
+    try {
+      const body = await askAboutImage({
+        env,
+        apiKey,
+        base64,
+        mimeType,
+        instruction: EXTRACT_INSTRUCTION,
+      });
+      const text = textFromResponse(body);
+      if (!text) throw new GemmaError('unusable', 'empty text from the model');
+      return json({ text });
+    } catch (error) {
+      return failureResponse(error);
+    }
+  }
+
+  // mode === 'reel'
+  const text = String((payload && payload.text) || '').trim();
+  if (text.length < 20) {
+    return json(
+      {
+        error: 'bad_input',
+        message: 'There is not enough text to make a reel.',
+        next: 'Add a line or two of the page, then tap Generate.',
+      },
+      400
+    );
+  }
+
+  if (!apiKey) {
+    return json({ mock: true, reel: FIXTURE_REEL });
+  }
+
+  try {
+    const first = await askText({ env, apiKey, instruction: reelInstruction(text), jsonMode: true });
+    const firstRaw = textFromResponse(first);
+    let parsed = parseJsonLoose(firstRaw);
+    let checked: ValidationResult = parsed
+      ? validateReel(parsed)
+      : { ok: false, problems: ['not JSON'] };
+
+    if (!checked.ok) {
+      // Exactly one repair attempt: show the model its own answer, ask for JSON only.
+      const repair = await askText({
+        env,
+        apiKey,
+        jsonMode: true,
+        instruction: REPAIR_INSTRUCTION + '\n\nText to fix:\n' + firstRaw.slice(0, 6000),
+      });
+      const repairRaw = textFromResponse(repair);
+      parsed = parseJsonLoose(repairRaw);
+      checked = parsed ? validateReel(parsed) : { ok: false, problems: ['not JSON'] };
+      if (!checked.ok) {
+        throw new GemmaError('unusable', 'repair failed: ' + checked.problems.join('; '));
+      }
+    }
+
+    return json({ reel: checked.value });
+  } catch (error) {
+    return failureResponse(error);
+  }
+}

@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local runs with `npx wrangler pages dev .`
+# .dev.vars is gitignored. On Cloudflare, set these in Settings > Variables and Secrets.
+GEMMA_API_KEY=
+GEMMA_MODEL_PRIMARY=gemma-4-26b-a4b-it
+GEMMA_MODEL_FALLBACK=gemma-4-31b-it

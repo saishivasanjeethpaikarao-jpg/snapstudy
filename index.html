@@ -2,14 +2,79 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Hackcember '26</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <meta name="theme-color" content="#0b0b12" />
+    <title>Page to Reels</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main>
-      <h1>Hackcember '26</h1>
+    <main class="app">
+      <header>
+        <h1>Page to Reels</h1>
+        <p class="muted">
+          A photo of a study page becomes a five-card teaching reel and one quiz question.
+        </p>
+      </header>
+
+      <div id="banner" class="banner" hidden></div>
+      <div id="error" class="error" hidden></div>
+
+      <!-- 1. Pick an image -->
+      <section id="screen-pick" class="screen">
+        <label id="drop" class="drop">
+          <input id="file" type="file" accept="image/*" />
+          <div>Tap to choose a screenshot, a photo of a page, or a PDF page saved as an image.</div>
+        </label>
+
+        <div id="preview" class="preview" hidden>
+          <img id="preview-img" alt="The page you picked" />
+        </div>
+
+        <button id="read" class="btn" hidden>Read the page</button>
+        <button id="choose-again" class="btn secondary" hidden>Choose a different image</button>
+        <button id="reset-pick" class="btn secondary" hidden>Start over</button>
+      </section>
+
+      <!-- 2. Fix the read text, then generate -->
+      <section id="screen-edit" class="screen" hidden>
+        <p class="muted">
+          Check the text below. Fix anything the model read wrong, then generate the reel.
+        </p>
+        <textarea id="text" aria-label="Page text"></textarea>
+        <button id="generate" class="btn">Generate reel</button>
+        <button id="back-image" class="btn secondary">Back to the image</button>
+      </section>
+
+      <!-- 3. Cards -->
+      <section id="screen-reel" class="screen" hidden>
+        <div id="deck" class="deck">
+          <article class="card">
+            <div class="eyebrow" id="card-eyebrow"></div>
+            <h2 id="card-title"></h2>
+            <p class="caption" id="card-caption"></p>
+          </article>
+        </div>
+        <div id="dots" class="dots"></div>
+        <div class="row">
+          <button id="prev" class="btn secondary">Back</button>
+          <button id="next" class="btn">Next</button>
+        </div>
+        <p class="footnote">Tap or swipe to move through the cards.</p>
+      </section>
+
+      <!-- 4. One quiz question -->
+      <section id="screen-quiz" class="screen" hidden>
+        <p class="muted">One question on what you just read.</p>
+        <h2 id="question"></h2>
+        <div id="options" class="options"></div>
+        <p id="verdict" class="verdict" hidden></p>
+        <p id="explanation" class="muted" hidden></p>
+        <p id="score" class="score" hidden></p>
+        <button id="back-cards" class="btn" hidden>Back to the cards</button>
+        <button id="reset-quiz" class="btn secondary">Start over</button>
+      </section>
     </main>
-    <script src="/app.js" defer></script>
+
+    <script src="/app.js"></script>
   </body>
 </html>

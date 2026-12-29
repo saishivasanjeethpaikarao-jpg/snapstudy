@@ -45,6 +45,7 @@
 /* minimal floating top pills (ahaboard-style) */
 
 .ex-head {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -55,7 +56,7 @@
   -webkit-backdrop-filter: saturate(180%) blur(14px);
   border-bottom: 1px solid rgba(18, 32, 59, 0.06);
   flex: none;
-  z-index: 25;
+  z-index: 40;
 }
 
 .ex-head-left,

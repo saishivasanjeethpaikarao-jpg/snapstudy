@@ -613,6 +613,13 @@
 
     if (state.abortCtrl) state.abortCtrl.abort();
     state.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    state.reqToken = (state.reqToken || 0) + 1;
+    var reqToken = state.reqToken;
+    if (state.timeoutId) clearTimeout(state.timeoutId);
+    // A lesson that never answers must not leave the screen on "Visualizing".
+    state.timeoutId = setTimeout(function () {
+      if (state.reqToken === reqToken && state.abortCtrl) state.abortCtrl.abort();
+    }, 75000);
     state.phase = 'loading';
     render();
 
@@ -640,6 +647,8 @@
           });
       })
       .then(function (result) {
+        if (state.timeoutId) clearTimeout(state.timeoutId);
+        if (reqToken !== state.reqToken) return;
         if (!result.ok || !result.data || !result.data.explanation) {
           state.phase = 'error';
           state.errorTitle = (result.data && result.data.message) || 'Gemma is busy right now.';
@@ -659,7 +668,15 @@
         animateStepNode(0);
       })
       .catch(function (err) {
-        if (err && err.name === 'AbortError') return;
+        if (state.timeoutId) clearTimeout(state.timeoutId);
+        if (reqToken !== state.reqToken) return;
+        if (err && err.name === 'AbortError') {
+          state.phase = 'error';
+          state.errorTitle = 'Gemma took too long to answer.';
+          state.errorNext = 'Tap Try again in a moment.';
+          render();
+          return;
+        }
         state.phase = 'error';
         state.errorTitle = 'Could not reach the explainer right now.';
         state.errorNext = 'Check your connection and tap Try again.';

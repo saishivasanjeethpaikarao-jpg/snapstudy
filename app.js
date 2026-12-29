@@ -453,7 +453,9 @@ async function parseImage(file){
  const res=await fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'extract',imageBase64:b64,mimeType:file.type||'image/jpeg'})});
  const d=await res.json().catch(()=>({}));
  if(!res.ok||!d.text){throw new Error(d.message||'That photo could not be read. Try a sharper one, or a PDF of the page.')}
- return d.text;
+ const paras=String(d.text).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);
+ if(!paras.length)throw new Error('That photo did not have readable text. Try a sharper one.');
+ return parasToCards(paras,'Page');
 }
 async function parseTxt(file){
  const t=await file.text();
@@ -463,7 +465,8 @@ async function parseTxt(file){
 }
 function setStep(n){const w=$('#upSteps');w.hidden=false;w.querySelectorAll('span').forEach(s=>{const k=+s.dataset.s;s.className=k<n?'ok':k===n?'on':''})}
 function chunkForAI(raw){
- const texts=raw.map(c=>(c.title?c.title+'\n':'')+c.script).filter(t=>t.trim());
+ if(!Array.isArray(raw))raw=[{title:'',script:String(raw==null?'':raw)}];
+ const texts=raw.map(c=>(c&&typeof c==='object'?((c.title?c.title+'\n':'')+String(c.script==null?'':c.script)):String(c==null?'':c))).filter(t=>t&&t.trim());
  const chunks=[];let cur='';
  for(const t of texts){if(cur.length+t.length>7000&&cur){chunks.push(cur);cur=t}else cur=cur?cur+'\n\n'+t:t}
  if(cur)chunks.push(cur);
@@ -494,8 +497,8 @@ async function handleFile(file){
    const pr=$('#aiProg');if(pr)pr.textContent=chunks.length>1?'(part '+(i+1)+' of '+chunks.length+')':'';
    const res=await fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:chunks[i],name,u:aiUid()})});
    const d=await res.json().catch(()=>({}));
-   if(!res.ok||!d.cards){if(d.error==='cap'&&cards.length)break;throw new Error(d.error||'ai')}
-   cards.push(...d.cards);quiz=quiz.concat(d.quiz||[]);
+   if(!res.ok||!Array.isArray(d.cards)){if(d.error==='cap'&&cards.length)break;throw new Error(d.error==='cap'?'cap':'ai')}
+   cards.push(...d.cards);quiz=quiz.concat(Array.isArray(d.quiz)?d.quiz:[]);
    if(cards.length>=40)break;
   }
   setMsg('#parseMsg','');
@@ -504,7 +507,9 @@ async function handleFile(file){
  }catch(e){$('#upSteps').hidden=true;
   if(e&&e.message==='cap')setMsg('#parseMsg','Today\'s free AI limit is reached. It resets tomorrow; the built-in course and your saved reels keep working.');
   else if(e&&e.message==='ai')setMsg('#parseMsg','The reel writer could not read this right now. Check your connection and try again.');
-  else setMsg('#parseMsg',esc(e.message||'Could not read this file.'))}
+  else{const m=String((e&&e.message)||'');
+   const rawErr=/is not a function|is not iterable|Cannot read|undefined is not|null is not|Unexpected token|JSON/.test(m);
+   setMsg('#parseMsg',rawErr?'Something went wrong while reading that file. Try again, or use a different file.':esc(m||'Could not read this file.'))}}
 }
 
 /* ---------- ask for reels (AI) ---------- */
@@ -646,7 +651,7 @@ function reelsFromChat(q,btn){
  fetch('api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({topic,u:aiUid()})})
   .then(r=>r.json().then(d=>({ok:r.ok,d})))
   .then(({ok,d})=>{
-   if(!ok||!d.cards)throw new Error('ai');
+   if(!ok||!Array.isArray(d.cards)||!d.cards.length)throw new Error('ai');
    refreshQuota();
    const cards=d.cards.map(c=>({title:String(c.title||'').slice(0,80),script:String(c.script||''),vis:c.vis||null,keys:c.keys||null,scene:c.scene||null}));
    const quiz=(d.quiz||[]).map(x=>({question:String(x.question||''),options:(x.options||[]).map(String).slice(0,4),answer:x.answer|0,explain:String(x.explain||'')}));

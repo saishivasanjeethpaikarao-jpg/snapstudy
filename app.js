@@ -986,7 +986,16 @@ function pickDeviceVoice(lang){
  try{
   const vs=(window.speechSynthesis&&speechSynthesis.getVoices())||[];
   const want=String(lang||'en').toLowerCase().slice(0,2);
-  return vs.find(v=>String(v.lang||'').toLowerCase().replace('_','-').startsWith(want))||null;
+  const same=vs.filter(v=>String(v.lang||'').toLowerCase().replace('_','-').startsWith(want));
+  if(!same.length)return null;
+  const score=v=>{const n=String(v.name||'');let s=0;
+   if(/natural|neural|enhanced|premium/i.test(n))s+=4;
+   if(/google/i.test(n))s+=3;
+   if(/microsoft|samsung|apple/i.test(n))s+=2;
+   if(v.localService)s+=1;
+   if(/compact|espeak/i.test(n))s-=2;
+   return s};
+  return same.slice().sort((a,b)=>score(b)-score(a))[0]||same[0];
  }catch(e){return null}
 }
 function speakOnDevice(txt){
@@ -1227,6 +1236,9 @@ function syncSeg(){
  document.querySelectorAll('#segSpeed button').forEach(b=>b.classList.toggle('on',+b.dataset.v===speed));
 }
 document.querySelectorAll('#segVoice button').forEach(b=>b.onclick=()=>{vk=b.dataset.v;store.set('ss:vk',vk);vkb.textContent=vk==='mi'?'Michael':'Heart';syncSeg()});
+function syncLang(){document.querySelectorAll('#segLang button').forEach(b=>b.classList.toggle('on',(store.get('ss:lang','en')||'en')===b.dataset.v))}
+document.querySelectorAll('#segLang button').forEach(b=>b.onclick=()=>{store.set('ss:lang',b.dataset.v);syncLang();if(voice&&!CUST){stopSpeak();if(cur>=0)play(cur)}});
+syncLang();
 document.querySelectorAll('#segSpeed button').forEach(b=>b.onclick=()=>{speed=+b.dataset.v;store.set('ss:speed',speed);au.playbackRate=speed;updateSpd()});
 $('#wipe').onclick=()=>{if(confirm('Delete all progress, saved reels and settings from this device?')){localStorage.clear();location.reload()}};
 $('#repSend').onclick=()=>{

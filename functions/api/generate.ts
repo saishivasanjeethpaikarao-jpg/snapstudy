@@ -556,8 +556,16 @@ function validateReel(raw: unknown): ValidationResult {
       cards.push({ title: cleanString(card.title, 60), caption });
     }
   }
-  // keep the set to three cards even when the model writes more
-  if (cards.length > 3) cards.length = 3;
+  // Keep three cards even when the model writes more, and always keep the
+  // closing card: a reel that ends on a dropped takeaway is worse than one
+  // that skips a middle beat.
+  if (cards.length > 3) {
+    const first = cards[0];
+    const middle = cards[Math.floor(cards.length / 2)];
+    const last = cards[cards.length - 1];
+    cards.length = 0;
+    cards.push(first, middle, last);
+  }
   for (const card of cards) {
     if (card.script.length > 200) card.script = card.script.slice(0, 197).replace(/[\s,.;]+$/, '') + '.';
     const vis = card.vis as Record<string, unknown> | undefined;

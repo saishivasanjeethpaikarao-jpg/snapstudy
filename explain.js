@@ -1125,6 +1125,10 @@
 
     if (state.hudPathEl) {
       state.hudPathEl.innerHTML = '';
+      // The pan hint would sit on top of the wrapped step chips; once the
+      // lesson has steps, the chips are the thing to read.
+      var panHint = document.querySelector('.ex-pan-hint');
+      if (panHint && exp.steps.length) panHint.hidden = true;
       exp.steps.forEach(function (s, i) {
         var drawn = i < state.revealedCount;
         var active = i === state.revealedCount - 1 && !state.showCheck;

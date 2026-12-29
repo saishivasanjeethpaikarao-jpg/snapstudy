@@ -834,7 +834,7 @@ async function appReelResponse(options: {
       apiKey: options.apiKey,
       instruction,
       jsonMode: true,
-      maxOutputTokens: 700,
+      maxOutputTokens: 1200,
     });
     const firstRaw = textFromResponse(first);
     const firstParsed = parseJsonLoose(firstRaw);
@@ -843,6 +843,7 @@ async function appReelResponse(options: {
       : ({ ok: false, problems: ['not JSON'] } as { ok: false; problems: string[] });
 
     if (!checked.ok) {
+      console.error('app reel unreadable:', checked.problems.join('; '), '| raw:', firstRaw.slice(0, 1200));
       const repair = await askText({
         env: options.env,
         apiKey: options.apiKey,

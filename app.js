@@ -858,11 +858,14 @@ function drawingSVG(prims){
 }
 function visHTML(v,draw,card){
  if(!v||!v.type)return '';
- if(draw&&card&&card.drawing)return drawingSVG(card.drawing);
- if(v.type==='diagram'&&draw&&card&&typeof window.__ssBoardDiagram==='function'){
+ // Ladder: a hand-built board scene wins when the card's subject matches one,
+ // then the model's own drawing, then the chain and glyphs, then plain text.
+ const isPhoto=(v.type==='image'||v.type==='video');
+ if(draw&&!isPhoto&&card&&typeof window.__ssBoardDiagram==='function'){
   const scene=window.__ssBoardDiagram(card.title||'', (card.en&&card.en.script)||'');
   if(scene)return '<div class="vis vboard">'+scene+'</div>';
  }
+ if(draw&&card&&card.drawing)return drawingSVG(card.drawing);
  if(v.type==='diagram'&&draw)return diagramSVG(v.nodes,v.edges,v.layout);
  if(v.type==='process'&&draw)return diagramSVG((v.items||[]).slice(0,6),null);
  if(v.type==='process')return '<div class="vis">'+(v.items||[]).slice(0,5).map((s,i)=>`<div class="vstep" style="animation-delay:${.2+i*.55}s"><span class="vn">${i+1}</span><span>${esc(s)}</span></div>`).join('')+'</div>';

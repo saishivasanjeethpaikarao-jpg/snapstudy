@@ -327,7 +327,7 @@ async function askAboutImage(options: {
 // until the budget runs out. Gemma 4 returns 503 "high demand" in bursts, so a
 // single pass over the models is not enough to ride one out.
 const ROUNDS = 6;
-const BUDGET_MS = 45000;
+const BUDGET_MS = 25000;
 
 function roundBackoff(round: number): number {
   return Math.min(600 * Math.pow(2, round), 4000) + Math.floor(Math.random() * 400);

@@ -134,9 +134,9 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
 
   // Same shape as the reel path: walk every Gemma model, round after round,
   // with backoff, until the budget runs out.
-  for (let round = 0; round < 4 && Date.now() - started < 40000; round++) {
+  for (let round = 0; round < 4 && Date.now() - started < 20000; round++) {
   for (const model of models(env)) {
-    if (Date.now() - started > 40000) break;
+    if (Date.now() - started > 20000) break;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const result = await callModel({ apiKey, model, prompt });

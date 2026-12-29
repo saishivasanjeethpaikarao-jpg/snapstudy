@@ -1230,7 +1230,7 @@ function obEmailHTML(){
   +'<button class="btn" id="obEmGo" style="width:100%;margin-top:8px">Sign in</button>'
   +'<button class="btn g" id="obEmNew" style="position:static;width:100%;margin-top:8px">Create account</button>'
   +'</div>'
-  +'<p class="note" style="text-align:center;margin-top:14px"><button id="obEmToggle" style="background:none;border:0;color:#0071e3;font:inherit;padding:6px">Use email and password instead</button></p>';
+  +'<p class="note" style="text-align:center;margin-top:14px"><button id="obEmToggle" style="background:none;border:0;color:#0071e3;font:inherit;min-height:44px;padding:10px 14px;display:inline-flex;align-items:center">Use email and password instead</button></p>';
 }
 function wireObEmail(){
  const tg=$('#obEmToggle');if(!tg)return;
@@ -1249,7 +1249,7 @@ function wireObEmail(){
  nw.onclick=async()=>{
   const em=(($('#obEm')||{}).value||'').trim(),pw=(($('#obPw')||{}).value||''),nm=(($('#obNm')||{}).value||'').trim();
   say('');
-  if(nmW.hidden){nmW.hidden=false;nw.textContent='Create my account';say('Add your name, then tap Create my account.');const n=$('#obNm');if(n)n.focus();return}
+  if(nmW.hidden){nmW.hidden=false;nw.textContent='Create my account';nw.className='btn';nw.style.cssText='position:static;width:100%;margin-top:8px';go.className='btn g';go.style.cssText='position:static;width:100%;margin-top:8px;background:#e8e8ed;color:#1d1d1f';go.textContent='Sign in instead';say('Add your name, then tap Create my account.');const n=$('#obNm');if(n)n.focus();return}
   if(!em||!pw||nm.length<2){say('Add your name, email and password.');return}
   if(!window.__ssEmailSignUp){say('Sign-up is not available right now.');return}
   busy(true);const e=await window.__ssEmailSignUp(em,pw,nm);busy(false);
@@ -1260,7 +1260,7 @@ function renderObAuth(){
  const u=window.__ssUser?window.__ssUser():null;
  $('#obAuth').innerHTML=u
   ?`<p class="obok">Signed in as <b>${esc(u.displayName||u.email||'you')}</b></p>`
-  :`<button class="btn gbtn" id="obSignIn" style="width:100%"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>`+(!u&&obAuthBlocked?`<p class="note" style="text-align:center;margin-top:14px">Google sign-in is not enabled for this web address yet. This build keeps your progress on this device only.</p><button class="btn gbtn" id="obSkip" style="position:static;display:flex;width:100%;margin-top:10px">Continue without an account</button>`:'');
+  :`<button class="btn gbtn" id="obSignIn" style="width:100%"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>`+(!u?`${obAuthBlocked?'<p class="note" style="text-align:center;margin-top:14px">Sign-in is not working on this web address right now. You can still look around; progress stays on this device.</p>':''}<button class="btn g" id="obSkip" style="position:static;display:flex;width:100%;min-height:48px;margin-top:12px;background:#fff;border:1px solid #d2d2d7;color:#1d1d1f">Look around without an account</button>`:'');
  const b=$('#obSignIn');if(b)b.onclick=()=>{if(window.__ssSignIn)window.__ssSignIn()};
  const sk=$('#obSkip');if(sk)sk.onclick=()=>{store.set('ss:onboarded',1);$('#onboard').hidden=true;if(window.__ssRenderProfile)window.__ssRenderProfile()};
  if(!u&&!$('#obEmailBox')){$('#obAuth').insertAdjacentHTML('beforeend',obEmailHTML());wireObEmail()}

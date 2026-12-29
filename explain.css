@@ -398,9 +398,9 @@
   right: 10px;
   z-index: 12;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: visible;
   pointer-events: auto;
 }
 

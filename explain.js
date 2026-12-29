@@ -109,6 +109,51 @@
     return n;
   }
 
+  function uiIcon(name, size) {
+    var sz = String(size || 18);
+    var svg = svgEl('svg', {
+      width: sz,
+      height: sz,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '1.9',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+      style: 'display:block;flex:none',
+    });
+    if (name === 'mic') {
+      svg.appendChild(svgEl('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3 }));
+      svg.appendChild(svgEl('path', { d: 'M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8' }));
+    } else if (name === 'volume') {
+      svg.appendChild(svgEl('path', { d: 'M11 5 6 9H3v6h3l5 4V5z' }));
+      svg.appendChild(svgEl('path', { d: 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13' }));
+    } else if (name === 'mute') {
+      svg.appendChild(svgEl('path', { d: 'M11 5 6 9H3v6h3l5 4V5z' }));
+      svg.appendChild(svgEl('path', { d: 'm22 9-6 6M16 9l6 6' }));
+    } else if (name === 'pause') {
+      svg.appendChild(svgEl('rect', { x: 7, y: 5, width: 3.5, height: 14, rx: 1, fill: 'currentColor', stroke: 'none' }));
+      svg.appendChild(svgEl('rect', { x: 13.5, y: 5, width: 3.5, height: 14, rx: 1, fill: 'currentColor', stroke: 'none' }));
+    } else if (name === 'play') {
+      svg.appendChild(svgEl('path', { d: 'M7 5v14l11-7z', fill: 'currentColor', stroke: 'none' }));
+    } else if (name === 'hand') {
+      svg.appendChild(svgEl('path', { d: 'M18 11V6a1.5 1.5 0 0 0-3 0v4M15 10V4.5a1.5 1.5 0 0 0-3 0V10M12 10V5.5a1.5 1.5 0 0 0-3 0V12M9 12V9a1.5 1.5 0 0 0-3 0v4.5a6.5 6.5 0 0 0 13 0V9a1.5 1.5 0 0 0-3 0' }));
+    } else if (name === 'focus') {
+      svg.appendChild(svgEl('path', { d: 'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3' }));
+      svg.appendChild(svgEl('circle', { cx: 12, cy: 12, r: 2.2, fill: 'currentColor', stroke: 'none' }));
+    } else if (name === 'pencil') {
+      svg.appendChild(svgEl('path', { d: 'M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z' }));
+    } else if (name === 'send') {
+      svg.appendChild(svgEl('path', { d: 'M12 19V5M5 12l7-7 7 7' }));
+    } else if (name === 'back') {
+      svg.appendChild(svgEl('path', { d: 'm15 6-6 6 6 6' }));
+    } else if (name === 'check') {
+      svg.appendChild(svgEl('path', { d: 'm5 12.5 4.5 4.5L19 7.5' }));
+    }
+    return svg;
+  }
+
   function clearBeatTimers() {
     state.beatTimers.forEach(function (id) {
       clearInterval(id);
@@ -1127,7 +1172,8 @@
     if (!state.dockEl || !state.explanation) return;
     var playBtn = state.dockEl.querySelector('[data-act="play"]');
     if (playBtn) {
-      playBtn.textContent = state.playing ? '❚❚' : '▶';
+      playBtn.innerHTML = '';
+      playBtn.appendChild(uiIcon(state.playing ? 'pause' : 'play', 16));
       playBtn.setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
     }
     var segInteractive = state.headEl ? state.headEl.querySelector('[data-mode="interactive"]') : null;
@@ -1136,7 +1182,8 @@
     if (segLecture) segLecture.classList.toggle('on', state.playing);
     var muteBtn = state.headEl ? state.headEl.querySelector('[data-act="mute"]') : null;
     if (muteBtn) {
-      muteBtn.textContent = state.speakOn ? '🔊' : '🔇';
+      muteBtn.innerHTML = '';
+      muteBtn.appendChild(uiIcon(state.speakOn ? 'volume' : 'mute', 16));
       muteBtn.setAttribute('aria-label', state.speakOn ? 'Mute voice' : 'Turn voice on');
     }
     var speedBtn = state.headEl ? state.headEl.querySelector('[data-act="speed"]') : null;
@@ -1330,11 +1377,11 @@
       exp.steps.forEach(function (s, i) {
         var drawn = i < state.revealedCount;
         var active = i === state.revealedCount - 1 && !state.showCheck;
-        state.hudPathEl.appendChild(
-          el('button', {
+        var pathBtn = el(
+          'button',
+          {
             type: 'button',
             class: 'ex-path-item' + (active ? ' on' : drawn ? ' done' : ''),
-            text: (drawn && !active ? '✓ ' : String(i + 1) + '. ') + s.heading,
             onClick: function () {
               if (i >= state.revealedCount) {
                 state.revealedCount = i + 1;
@@ -1344,8 +1391,13 @@
                 focusBox(state.layoutPositions[i]);
               }
             },
-          })
+          },
+          [
+            drawn && !active ? uiIcon('check', 12) : document.createTextNode(String(i + 1) + '. '),
+            document.createTextNode(s.heading),
+          ]
         );
+        state.hudPathEl.appendChild(pathBtn);
       });
     }
 
@@ -1365,7 +1417,7 @@
         var lineNode = isNewest
           ? el('p', { id: 'exLiveLine-' + idx, class: 'ex-board-line' }, [
               el('span', { id: 'exTyped-' + idx, text: '' }),
-              el('span', { class: 'ex-pencil', text: '✏️', 'aria-hidden': 'true' }),
+              el('span', { class: 'ex-pencil', 'aria-hidden': 'true' }, [uiIcon('pencil', 13)]),
             ])
           : boardResult.node;
 
@@ -1662,17 +1714,15 @@
         type: 'button',
         class: 'ex-mic-btn',
         'aria-label': 'Speak your question',
-        text: '🎤',
         onClick: function () {
           toggleVoiceAsk(askInput, micBtn);
         },
-      });
+      }, [uiIcon('mic', 16)]);
       var sendBtn = el('button', {
         type: 'submit',
         class: 'ex-ask-send',
         'aria-label': 'Send question',
-        text: '↑',
-      });
+      }, [uiIcon('send', 15)]);
       var askForm = el('form', { class: 'ex-ask-form' }, [micBtn, askInput, sendBtn]);
       askForm.addEventListener('submit', function (ev) {
         ev.preventDefault();
@@ -1725,12 +1775,11 @@
           el('button', {
             type: 'button',
             class: 'ex-follow-btn',
-            text: '⛶ Follow me',
             onClick: function () {
               var idx = Math.max(0, state.revealedCount - 1);
               if (state.layoutPositions[idx]) focusBox(state.layoutPositions[idx]);
             },
-          }),
+          }, [uiIcon('focus', 13), document.createTextNode('Follow me')]),
           el('div', { class: 'ex-dock-avatar' }, [buildTutorAvatar(true, 'Speaking...')]),
         ]),
         el('div', { class: 'ex-dock-center' }, [
@@ -1744,19 +1793,17 @@
             class: 'ex-round-btn',
             'data-act': 'play',
             'aria-label': state.playing ? 'Pause' : 'Play',
-            text: state.playing ? '❚❚' : '▶',
             onClick: toggleAutoWrite,
-          }),
+          }, [uiIcon(state.playing ? 'pause' : 'play', 16)]),
           el('button', {
             type: 'button',
             class: 'ex-round-btn',
             'aria-label': 'Quick replies',
-            text: '✋',
             onClick: function () {
               state.nudgeOpen = !state.nudgeOpen;
               render();
             },
-          }),
+          }, [uiIcon('hand', 17)]),
         ]),
       ]);
       state.viewEl.appendChild(state.dockEl);
@@ -1914,9 +1961,8 @@
         type: 'button',
         class: 'ex-icon-btn',
         'data-act': 'mute',
-        style: 'min-width:30px;min-height:30px;font-size:14px',
+        style: 'min-width:30px;min-height:30px',
         'aria-label': 'Mute voice',
-        text: '🔊',
         onClick: function () {
           state.speakOn = !state.speakOn;
           if (!state.speakOn) {
@@ -1942,7 +1988,7 @@
           }
           updateDockControls();
         },
-      }),
+      }, [uiIcon('volume', 16)]),
       el('button', {
         type: 'button',
         class: 'ex-end-btn',
@@ -1964,9 +2010,8 @@
           type: 'button',
           class: 'ex-icon-btn',
           'aria-label': 'Close Explain it live',
-          text: '‹',
           onClick: closeView,
-        }),
+        }, [uiIcon('back', 18)]),
         state.titleEl,
         state.zoomPillEl,
       ]),

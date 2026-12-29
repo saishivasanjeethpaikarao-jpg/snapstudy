@@ -484,6 +484,9 @@
 
 .ex-path-item {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11.5px;
   font-weight: 700;
   padding: 5px 10px;

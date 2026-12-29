@@ -735,3 +735,12 @@ button.chip2:active{transform:scale(.97)}
 /* a card drawn with the board's own scene art */
 .reel[data-style] .stage .vboard{width:100%;max-width:336px;margin:0 auto}
 .reel[data-style] .stage .vboard svg{width:100%;height:auto;display:block}
+
+/* the card's own drawing: one stroke weight, palette colours, drawn in order */
+.reel[data-style] .stage .vdraw{width:100%;max-width:340px;margin:0 auto}
+.reel[data-style] .stage .vdraw svg{width:100%;height:auto;display:block;overflow:visible}
+.reel[data-style] .vdraw .dr{fill:none;stroke:var(--c,#9fd0ff);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:400;stroke-dashoffset:400;animation:drIn .55s ease-out forwards}
+.reel[data-style] .vdraw .drf{fill:rgba(255,255,255,.14);stroke:var(--c,#9fd0ff);stroke-width:1.7;stroke-linejoin:round;opacity:0;animation:drFill .4s ease-out forwards}
+.reel[data-style] .vdraw .drt{fill:var(--d,#cfe3ff);font-family:var(--fi,'Inter',sans-serif);font-size:5.4px;font-weight:700;opacity:0;animation:drFill .4s ease-out forwards}
+@keyframes drIn{to{stroke-dashoffset:0}}
+@keyframes drFill{to{opacity:1}}

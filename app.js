@@ -746,7 +746,7 @@ function showMaker(cards,name,quiz,pub,style){
  $('#makerName').textContent='Reels from: '+name+(STYLE_LABEL[style]?' \u00b7 '+STYLE_LABEL[style]:'');
  const list=$('#mkList');list.innerHTML='';
  const addCard=(c)=>{
-  const d=document.createElement('div');d.className='cardedit';d._vis=c.vis||null;
+  const d=document.createElement('div');d.className='cardedit';d._vis=c.vis||null;d._drawing=c.drawing||null;
   d.innerHTML=`<div class="top"><span>Card ${list.children.length+1}</span><button class="x" aria-label="Remove card">Remove</button></div><input placeholder="Title" maxlength="80" aria-label="Card title"><textarea rows="4" placeholder="What this card says (spoken aloud)" aria-label="Card text"></textarea>`;
   d.querySelector('input').value=c.title||'';d.querySelector('textarea').value=c.script||'';
   d.querySelector('.x').onclick=()=>{d.remove();[...list.children].forEach((el,i)=>el.querySelector('.top span').textContent='Card '+(i+1))};
@@ -755,7 +755,7 @@ function showMaker(cards,name,quiz,pub,style){
  cards.forEach(addCard);
  $('#mkAdd').onclick=()=>addCard({});
  $('#mkStart').onclick=async()=>{
-  const out=[...list.children].map(d=>({title:d.querySelector('input').value.trim(),script:d.querySelector('textarea').value.trim(),vis:d._vis})).filter(c=>c.title||c.script);
+  const out=[...list.children].map(d=>({title:d.querySelector('input').value.trim(),script:d.querySelector('textarea').value.trim(),vis:d._vis,drawing:d._drawing})).filter(c=>c.title||c.script);
   if(!out.length)return;
   const btn=$('#mkStart');if(btn.disabled)return;
   if(voice){btn.disabled=true;const todo=out.filter(c=>c.script);
@@ -839,8 +839,26 @@ function diagramSVG(nodes,edges,layout){
  return `<div class="vis vdg"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Diagram of this card"><defs><marker id="dgah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--d,#9fd0ff)"/></marker></defs>${arrows}${boxes}</svg></div>`;
 }
 
+function arcPath(p){const a0=p.a0*Math.PI/180,a1=p.a1*Math.PI/180;const x0=p.x+p.r*Math.cos(a0),y0=p.y+p.r*Math.sin(a0),x1=p.x+p.r*Math.cos(a1),y1=p.y+p.r*Math.sin(a1);const large=Math.abs(p.a1-p.a0)>180?1:0;return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${p.r} ${p.r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`}
+function drawingSVG(prims){
+ if(!Array.isArray(prims)||!prims.length)return '';
+ let out='';
+ prims.forEach((p,i)=>{
+  const st=`style="animation-delay:${(0.08+i*0.045).toFixed(2)}s"`;
+  if(p.op==='line')out+=`<line class="dr" ${st} x1="${p.x1}" y1="${p.y1}" x2="${p.x2}" y2="${p.y2}"/>`;
+  else if(p.op==='arrow')out+=`<line class="dr" ${st} x1="${p.x1}" y1="${p.y1}" x2="${p.x2}" y2="${p.y2}" marker-end="url(#drAH)"/>`;
+  else if(p.op==='poly')out+=`<poly${p.closed?'gon':'line'} class="dr" ${st} points="${(p.pts||[]).map(q=>q[0]+','+q[1]).join(' ')}"/>`;
+  else if(p.op==='circle')out+=`<circle class="${p.fill?'drf':'dr'}" ${st} cx="${p.x}" cy="${p.y}" r="${p.r}"/>`;
+  else if(p.op==='rect')out+=`<rect class="${p.fill?'drf':'dr'}" ${st} x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="2"/>`;
+  else if(p.op==='arc')out+=`<path class="dr" ${st} d="${arcPath(p)}"/>`;
+  else if(p.op==='text')out+=`<text class="drt" ${st} x="${p.x}" y="${p.y}">${esc(p.t)}</text>`;
+ });
+ if(!out)return '';
+ return `<div class="vis vdraw"><svg viewBox="-8 -8 116 116" role="img" aria-label="Drawing of this card"><defs><marker id="drAH" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--c,#9fd0ff)"/></marker></defs>${out}</svg></div>`;
+}
 function visHTML(v,draw,card){
  if(!v||!v.type)return '';
+ if(draw&&card&&card.drawing)return drawingSVG(card.drawing);
  if(v.type==='diagram'&&draw&&card&&typeof window.__ssBoardDiagram==='function'){
   const scene=window.__ssBoardDiagram(card.title||'', (card.en&&card.en.script)||'');
   if(scene)return '<div class="vis vboard">'+scene+'</div>';

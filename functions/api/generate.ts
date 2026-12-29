@@ -414,6 +414,14 @@ function reelInstruction(text: string): string {
     '- "misconception": state the wrong belief students hold, then take it apart. Use for maths, physics and common traps. Hook: "Almost everyone thinks ...". Cards: the wrong belief, why it feels right, what actually happens.',
     '- "exam_drill": definition, formula, the trap, then one worked step. Use for programming and formulas. Hook: the question that looks easy and is not. Cards: the definition in one line, the formula, the trap.',
     'Return "style" as the first key, spelled exactly as one of those five ids.',
+    'Every card also carries "drawing": an array of simple shapes on a 0-100 by 0-100 canvas that draws the card idea. Use only these ops:',
+    '  {"op":"line","x1":10,"y1":50,"x2":90,"y2":50}  {"op":"arrow","x1":10,"y1":30,"x2":60,"y2":30}',
+    '  {"op":"poly","pts":[[10,80],[50,20],[90,80]],"closed":false}  {"op":"circle","x":50,"y":50,"r":18,"fill":false}',
+    '  {"op":"rect","x":20,"y":30,"w":30,"h":40,"fill":false}  {"op":"arc","x":50,"y":50,"r":30,"a0":0,"a1":180}',
+    '  {"op":"text","x":50,"y":12,"t":"short label"}',
+    '- At most 40 shapes and 12 labels. Labels are under five words. Every coordinate is between 0 and 100.',
+    '- Draw the subject, not decoration. A circuit: a loop with a battery symbol and a bulb. A maths function: two axes with the curve. A molecule: labelled circles joined by bonds. A free-body diagram: a box with labelled force arrows. A timeline or map: a line with marked points and labels.',
+    '- Always include at least one text label so the drawing says what it shows.',
     'How to write the cards:',
     '- exactly 3 cards.',
     '- Card 1 is the HOOK: a question or a surprising claim. Never a definition.',
@@ -650,6 +658,69 @@ type AppCard = { title: string; script: string; vis?: Record<string, unknown> };
 type AppQuiz = { question: string; options: string[]; answer: number; explain: string };
 type AppReel = { cards: AppCard[]; quiz: AppQuiz[]; style: string };
 
+// A tiny drawing language on a 0-100 canvas. The model draws the card's idea
+// with these primitives and nothing else.
+const DRAW_OPS = ['line', 'poly', 'circle', 'rect', 'arc', 'arrow', 'text'];
+
+function sanitizeDrawing(raw: unknown): Record<string, unknown>[] | null {
+  const list = Array.isArray(raw) ? raw : null;
+  if (!list || !list.length || list.length > 40) return null;
+  const clamp = (value: unknown): number => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return NaN;
+    return Math.min(100, Math.max(0, n));
+  };
+  const out: Record<string, unknown>[] = [];
+  let labels = 0;
+  for (const entry of list) {
+    const prim = asRecord(entry);
+    if (!prim) return null;
+    const op = cleanString(prim.op, 10).toLowerCase();
+    if (DRAW_OPS.indexOf(op) === -1) return null;
+    if (op === 'text') {
+      const t = cleanString(prim.t, 40);
+      const x = clamp(prim.x), y = clamp(prim.y);
+      if (!t || Number.isNaN(x) || Number.isNaN(y)) return null;
+      labels++;
+      if (labels > 12) return null;
+      out.push({ op, x, y, t });
+      continue;
+    }
+    if (op === 'poly') {
+      const pts = (Array.isArray(prim.pts) ? prim.pts : []).slice(0, 12).map((pt) => {
+        const pair = Array.isArray(pt) ? pt : [];
+        return [clamp(pair[0]), clamp(pair[1])];
+      });
+      if (pts.length < 2 || pts.some((pt) => Number.isNaN(pt[0]) || Number.isNaN(pt[1]))) return null;
+      out.push({ op, pts, closed: Boolean(prim.closed) });
+      continue;
+    }
+    if (op === 'circle') {
+      const x = clamp(prim.x), y = clamp(prim.y), r = clamp(prim.r);
+      if ([x, y, r].some(Number.isNaN) || r < 1) return null;
+      out.push({ op, x, y, r: Math.min(r, 50), fill: Boolean(prim.fill) });
+      continue;
+    }
+    if (op === 'rect') {
+      const x = clamp(prim.x), y = clamp(prim.y), w = clamp(prim.w), h = clamp(prim.h);
+      if ([x, y, w, h].some(Number.isNaN)) return null;
+      out.push({ op, x, y, w, h, fill: Boolean(prim.fill) });
+      continue;
+    }
+    if (op === 'arc') {
+      const x = clamp(prim.x), y = clamp(prim.y), r = clamp(prim.r), a0 = clamp(prim.a0), a1 = clamp(prim.a1);
+      if ([x, y, r, a0, a1].some(Number.isNaN)) return null;
+      out.push({ op, x, y, r: Math.min(r, 50), a0, a1 });
+      continue;
+    }
+    const x1 = clamp(prim.x1), y1 = clamp(prim.y1), x2 = clamp(prim.x2), y2 = clamp(prim.y2);
+    if ([x1, y1, x2, y2].some(Number.isNaN)) return null;
+    out.push({ op, x1, y1, x2, y2 });
+  }
+  if (!labels) return null;
+  return out;
+}
+
 // The five reel styles Gemma may pick from. Each one is a writing rule set,
 // not a renderer: the style only chooses the words and, through them, which
 // of the existing visual types fits.
@@ -787,6 +858,8 @@ function validateAppReel(raw: unknown): { ok: true; value: AppReel } | { ok: fal
     const script = cleanString(card.script !== undefined ? card.script : card.caption, 320);
     if (!title || !script) continue;
     const built: AppCard = { title, script };
+    const drawing = sanitizeDrawing((card as Record<string, unknown>).drawing);
+    if (drawing) (built as unknown as Record<string, unknown>).drawing = drawing;
     const vis = sanitizeVis(card.vis);
     if (vis) built.vis = vis;
     cards.push(built);

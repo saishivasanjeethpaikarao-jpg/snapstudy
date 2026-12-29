@@ -2,9 +2,9 @@
 
 # Snapstudy
 
-Live app: https://snapstudy-buw.pages.dev/
+Snapstudy turns a photo of a study page, a slide or a file into short teaching reels with a quiz, and it can also explain a topic live on a whiteboard while it talks. Gemma 4 reads the page, writes the lesson and picks the visuals, and the app plays it back with narration and one question at the end. Built for Hackcember '26 at Parul University, category Best Use of Gemma 4.
 
-Snapstudy turns a photo of a study page, a slide or a file into short teaching reels with a quiz, and it can also explain a topic live on a whiteboard while it talks. Point it at a page of notes: Gemma 4 reads the page, writes the lesson, and the app plays it back as vertical reels with narration and one question at the end. Built for Hackcember '26 at Parul University, category Best Use of Gemma 4.
+**[Open Snapstudy](https://snapstudy-buw.pages.dev/)** and try it on your phone. It is built for a phone screen.
 
 All screenshots below are from the live site at 390x844, with real Gemma 4 output.
 

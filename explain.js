@@ -457,29 +457,42 @@
       });
   }
 
+  function cleanWikiQuery(raw) {
+    return (raw || '')
+      .replace(/[?!.,;:()]/g, ' ')
+      .replace(/\b(why|how|what|when|where|do|does|did|is|are|the|a|an|not|it|in|of|to|for|with|and|on)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function buildStepPhotoSlot(step, title) {
     var slot = el('div', { style: 'display:contents' });
-    var q = [step.heading, title].filter(Boolean).join(' ');
-    fetchWikiPhoto(q).then(function (photo) {
-      if (!photo || !slot.parentNode) return;
-      var fig = el('figure', { class: 'ex-photo-fig' }, [
-        el('img', {
-          src: photo.url,
-          alt: step.heading || photo.title || 'Reference image',
-          loading: 'lazy',
-          referrerpolicy: 'no-referrer',
-          onError: function () {
-            if (fig.parentNode) fig.parentNode.removeChild(fig);
-          },
-        }),
-        el('figcaption', { class: 'ex-photo-cap' }, [
-          el('span', { text: photo.title.slice(0, 38) }),
-          el('span', { text: 'Wikimedia Commons' }),
-        ]),
-      ]);
-      slot.innerHTML = '';
-      slot.appendChild(fig);
-    });
+    var primaryQ = cleanWikiQuery(step.heading + ' ' + title);
+    var fallbackQ = cleanWikiQuery(title);
+    fetchWikiPhoto(primaryQ)
+      .then(function (photo) {
+        return photo || (fallbackQ && fallbackQ !== primaryQ ? fetchWikiPhoto(fallbackQ) : null);
+      })
+      .then(function (photo) {
+        if (!photo || !slot.parentNode) return;
+        var fig = el('figure', { class: 'ex-photo-fig' }, [
+          el('img', {
+            src: photo.url,
+            alt: step.heading || photo.title || 'Reference image',
+            loading: 'lazy',
+            referrerpolicy: 'no-referrer',
+            onError: function () {
+              if (fig.parentNode) fig.parentNode.removeChild(fig);
+            },
+          }),
+          el('figcaption', { class: 'ex-photo-cap' }, [
+            el('span', { text: photo.title.slice(0, 38) }),
+            el('span', { text: 'Wikimedia Commons' }),
+          ]),
+        ]);
+        slot.innerHTML = '';
+        slot.appendChild(fig);
+      });
     return slot;
   }
 
@@ -801,17 +814,36 @@
 
     state.worldEl.innerHTML = '';
 
-    // 1. Curved SVG connector arrows linking consecutive nodes in 2D space
+    // 1. Curved SVG connector arrows sweeping between node OUTER edges (never over diagrams/text)
     var linksSvg = svgEl('svg', { class: 'ex-links-svg', viewBox: '0 0 1480 1480' });
     for (var l = 0; l < state.revealedCount - 1 && l < exp.steps.length - 1; l++) {
       var a = NODE_SLOTS[l] || { x: 100, y: 120 + l * 400 };
       var b = NODE_SLOTS[l + 1] || { x: 520, y: 160 + (l + 1) * 400 };
-      var x1 = a.x + 170;
-      var y1 = a.y + 180;
-      var x2 = b.x + 170;
-      var y2 = b.y + 30;
-      var cx1 = (x1 + x2) / 2;
-      var cy1 = y1 + (y2 > y1 ? 40 : -40);
+      var goingRight = b.x > a.x + 120;
+      var goingLeft = b.x < a.x - 120;
+      var x1, y1, x2, y2, cx1, cy1;
+      if (goingRight) {
+        x1 = a.x + 346;
+        y1 = a.y + 84;
+        x2 = b.x - 8;
+        y2 = b.y + 84;
+        cx1 = (x1 + x2) / 2;
+        cy1 = Math.min(y1, y2) - 55;
+      } else if (goingLeft) {
+        x1 = a.x + 170;
+        y1 = a.y + 390;
+        x2 = b.x + 346;
+        y2 = b.y + 42;
+        cx1 = a.x + 120;
+        cy1 = b.y + 20;
+      } else {
+        x1 = a.x + 170;
+        y1 = a.y + 380;
+        x2 = b.x + 170;
+        y2 = b.y - 8;
+        cx1 = x1 + 40;
+        cy1 = (y1 + y2) / 2;
+      }
       var color = LINK_COLORS[l % LINK_COLORS.length];
       linksSvg.appendChild(
         svgEl('path', {

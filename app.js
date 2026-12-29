@@ -556,7 +556,7 @@ async function handleFile(file){
   const name=file.name.replace(/\.[^.]+$/,'');
   const chunks=chunkForAI(raw);
   $('#upSteps').hidden=true;
-  const cards=[];let quiz=[];
+  const cards=[];let quiz=[];let STYLE='';
   aiCounter('Writing your reels');
   for(let i=0;i<chunks.length;i++){
    AI_STATE=chunks.length>1?'Writing your reels (part '+(i+1)+' of '+chunks.length+')':'Writing your reels';
@@ -566,13 +566,14 @@ async function handleFile(file){
     if(r.reason==='cap')throw new Error('cap');
     throw new Error(r.reason==='busy'?'busy':'ai');
    }
+   if(!cards.length&&r.d.style)STYLE=r.d.style;
    cards.push(...r.d.cards);quiz=quiz.concat(Array.isArray(r.d.quiz)?r.d.quiz:[]);
    if(cards.length>=40)break;
   }
   aiStopCounter();
   setMsg('#parseMsg','');
   refreshQuota();
-  showMaker(cards.slice(0,40),name,quiz.slice(0,5));
+  showMaker(cards.slice(0,40),name,quiz.slice(0,5),undefined,STYLE);
  }catch(e){aiStopCounter();$('#upSteps').hidden=true;
   if(e&&e.message==='cap')setMsg('#parseMsg','Today\'s free AI limit is reached. It resets tomorrow; the built-in course and your saved reels keep working.');
   else if(e&&e.message==='busy')aiBusyRetry(file,'busy');
@@ -739,9 +740,10 @@ $('#chatNewBtn').onclick=()=>newChat();
 function setMsg(sel,html){const e=$(sel);if(e)e.innerHTML=html?`<div class="msg">${html}</div>`:''}
 
 /* ---------- maker (preview / edit) ---------- */
-function showMaker(cards,name,quiz,pub){
+const STYLE_LABEL={whiteboard_sketch:'Whiteboard sketch',documentary:'Documentary',analogy_first:'Analogy first',misconception:'Misconception',exam_drill:'Exam drill'};
+function showMaker(cards,name,quiz,pub,style){
  show('maker');
- $('#makerName').textContent='Reels from: '+name;
+ $('#makerName').textContent='Reels from: '+name+(STYLE_LABEL[style]?' \u00b7 '+STYLE_LABEL[style]:'');
  const list=$('#mkList');list.innerHTML='';
  const addCard=(c)=>{
   const d=document.createElement('div');d.className='cardedit';d._vis=c.vis||null;

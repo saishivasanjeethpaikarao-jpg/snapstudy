@@ -22,7 +22,7 @@
         <span>SnapStudy</span>
       </a>
       <nav class="nav-links" aria-label="Page sections">
-        <a href="#problem">Problem</a>
+        <a href="#problem">Story</a>
         <a href="#modes">Modes</a>
         <a href="#screens">Screens</a>
         <a href="#architecture">Gemma 4 Flow</a>
@@ -137,41 +137,58 @@
       </div>
     </section>
 
-    <!-- PROBLEM -> SOLUTION -->
+    <!-- THE PROBLEM -> THE GAP -> THE IMPACT -->
     <section class="section" id="problem">
       <div class="wrap">
         <div class="sec-head">
-          <span class="kicker">Why we built it</span>
-          <h2>Students collect pages. They rarely review them.</h2>
-          <p>Camera rolls are full of lecture slides, PDFs, and board photos. Reading static text the night before an exam is slow, passive, and hard to retain.</p>
+          <span class="kicker">The Problem · The Gap · The Impact</span>
+          <h2>From dead screenshots to active understanding.</h2>
+          <p>Why we built SnapStudy, what existing tools miss, and what changes for every student with a phone.</p>
         </div>
 
-        <div class="problem-grid">
-          <article class="p-card reveal">
-            <span class="p-num">01</span>
-            <div class="p-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+        <div class="story-flow">
+          <article class="story-card story-problem reveal">
+            <div class="story-top">
+              <span class="story-step">01 · The Problem</span>
+              <div class="p-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+              </div>
             </div>
-            <h3>The Problem</h3>
-            <p>Photos of textbook pages and slides sit untouched. Copy-pasting into generic chatbots gives long walls of paragraphs with no visual anchor, no pacing, and no comprehension check.</p>
+            <h3>Photos pile up. Learning doesn't happen.</h3>
+            <p>Students capture hundreds of lecture slides, board notes, and textbook pages every semester — then scroll through static images the night before exams and forget them ten minutes later.</p>
+            <div class="story-takeaway">Taking the photo is easy. Learning from it isn't.</div>
           </article>
 
-          <article class="p-card reveal">
-            <span class="p-num">02</span>
-            <div class="p-icon accent-blue">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="4"/></svg>
+          <div class="story-connector" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          </div>
+
+          <article class="story-card story-gap reveal">
+            <div class="story-top">
+              <span class="story-step">02 · The Gap</span>
+              <div class="p-icon accent-blue">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/><path d="m18 10 3 2-3 2"/></svg>
+              </div>
             </div>
-            <h3>What SnapStudy Does</h3>
-            <p>One photo or question becomes two focused study experiences: swipeable 3-card teaching reels with a quiz, or a live pan-and-zoom whiteboard where a tutor draws and speaks step by step.</p>
+            <h3>Walls of text instead of real teaching.</h3>
+            <p>Generic chatbots reply with long paragraphs — no visual diagrams, no spoken pacing, and no comprehension check. Paid tutor apps are heavy, costly, and rarely start from a student's own photo.</p>
+            <div class="story-takeaway">Nobody links photo-in → visual tutor → recall check on a phone.</div>
           </article>
 
-          <article class="p-card reveal">
-            <span class="p-num">03</span>
-            <div class="p-icon accent-green">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+          <div class="story-connector" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          </div>
+
+          <article class="story-card story-impact reveal">
+            <div class="story-top">
+              <span class="story-step">03 · The Impact</span>
+              <div class="p-icon accent-green">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+              </div>
             </div>
-            <h3>Why Judges Care</h3>
-            <p>Multimodal input goes straight to Gemma 4 through a secure Cloudflare Pages Function. Automatic 26B-to-31B failover, strict JSON validation/repair, and honest busy/retry handling keep the demo alive.</p>
+            <h3>Active understanding in seconds.</h3>
+            <p>SnapStudy turns any page or question into 3-card teaching reels or a live spoken whiteboard with Gemma 4 — diagrams, follow-up Q&amp;A, Quick Check, and a Cheat Sheet, with automatic 26B→31B failover.</p>
+            <div class="story-takeaway">One photo in, real mastery out — zero friction on any phone.</div>
           </article>
         </div>
       </div>

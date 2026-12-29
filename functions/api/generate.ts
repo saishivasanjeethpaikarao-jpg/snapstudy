@@ -403,12 +403,53 @@ function reelInstruction(text: string): string {
 
 const REPAIR_INSTRUCTION =
   'The text below was meant to be a JSON object and it is not valid JSON. ' +
-  'Return the same content as valid JSON only. No code fences, no explanation, no extra keys. ' +
+  'Return only JSON. No prose, no code fences, no explanation, no extra keys. ' +
   'Shape: {"title":"...","cards":[{"title":"...","caption":"..."}],"quiz":[{"question":"...","options":["...","...","...","..."],"answerIndex":0,"explanation":"..."}]}';
 
 // ---------- JSON parsing and shape checks ----------
 
-// Strips code fences and any prose around the object, then parses.
+// Strips code fences and any prose around the object, then parses. Gemma
+// sometimes wraps JSON in prose, leaves a trailing comma, puts a real newline
+// inside a string, or answers with a bare array, so none of that may fail the
+// whole reel.
+function repairJsonText(text: string): string {
+  let out = text;
+  out = out.replace(/,\s*([}\]])/g, '$1');
+  out = out.replace(/"(?:[^"\\]|\\.)*"/g, (match) =>
+    match.replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t')
+  );
+  return out;
+}
+
+// Returns the first balanced {...} or [...] block, respecting strings.
+function firstBalanced(text: string): string | null {
+  const start = text.search(/[\[{]/);
+  if (start === -1) return null;
+  const stack: string[] = [];
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') {
+      stack.pop();
+      if (!stack.length) return text.slice(start, i + 1);
+    }
+  }
+  if (stack.length) {
+    const tail = repairJsonText(text.slice(start)) + (inString ? '"' : '');
+    return tail + stack.reverse().map((c) => (c === '{' ? '}' : ']')).join('');
+  }
+  return null;
+}
+
 function parseJsonLoose(raw: string): unknown {
   let text = (raw || '').trim();
   if (!text) return null;
@@ -416,15 +457,19 @@ function parseJsonLoose(raw: string): unknown {
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence && fence[1]) text = fence[1].trim();
 
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
+  const block = firstBalanced(text);
+  if (!block) return null;
 
-  try {
-    return JSON.parse(text.slice(start, end + 1));
-  } catch (error) {
-    return null;
+  for (const candidate of [block, repairJsonText(block)]) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (Array.isArray(parsed)) return { cards: parsed };
+      return parsed;
+    } catch (error) {
+      /* try the repaired version next */
+    }
   }
+  return null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -479,7 +524,7 @@ function validateReel(raw: unknown): ValidationResult {
       cards.push({ title: cleanString(card.title, 60), caption });
     }
   }
-  if (cards.length < 3) problems.push('needs at least 3 usable cards, got ' + cards.length);
+  if (cards.length < 2) problems.push('needs at least 2 usable cards, got ' + cards.length);
   if (cards.length > 7) cards.length = 7;
 
   const questions: QuizQuestion[] = [];
@@ -643,7 +688,7 @@ function validateAppReel(raw: unknown): { ok: true; value: AppReel } | { ok: fal
     cards.push(built);
     if (cards.length >= 8) break;
   }
-  if (cards.length < 3) problems.push('needs at least 3 usable cards, got ' + cards.length);
+  if (cards.length < 2) problems.push('needs at least 2 usable cards, got ' + cards.length);
 
   const quiz: AppQuiz[] = [];
   for (const entry of Array.isArray(record.quiz) ? record.quiz : []) {
@@ -659,7 +704,8 @@ function validateAppReel(raw: unknown): { ok: true; value: AppReel } | { ok: fal
     quiz.push({ question, options, answer, explain: cleanString(item.explain, 200) });
     if (quiz.length >= 5) break;
   }
-  if (!quiz.length) problems.push('needs at least one quiz question with a valid answer');
+  // a cards-only answer is still usable; the screen simply has no quiz
+
 
   if (problems.length) return { ok: false, problems };
   return { ok: true, value: { cards, quiz } };
@@ -784,6 +830,10 @@ async function appReelResponse(options: {
 
     return json(checked.value);
   } catch (error) {
+    const kind = (error as { kind?: string }).kind || '';
+    if (kind !== 'busy' && kind !== 'key_rejected') {
+      console.error('app reel unreadable:', (error as Error).message);
+    }
     return failureResponse(error);
   }
 }

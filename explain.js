@@ -44,6 +44,7 @@
     // Auto mode ON by default — waits for voice + pencil to FINISH before advancing!
     playing: true,
     speakOn: true,
+    speechRate: 1,
     activeUtterance: null,
     beatTimers: [],
     advanceTimer: null,
@@ -52,6 +53,11 @@
     currentStepIdx: -1,
     voicesReady: false,
     answered: null,
+    qaNotes: [],
+    askBusy: false,
+    nudgeOpen: false,
+    listening: false,
+    recognition: null,
     errorTitle: '',
     errorNext: '',
     reelByStep: {},
@@ -61,6 +67,7 @@
     bodyEl: null,
     titleEl: null,
     fitBtnEl: null,
+    headRightEl: null,
     zoomPillEl: null,
     zoomValEl: null,
     stageEl: null,
@@ -209,8 +216,8 @@
       } else {
         u.lang = state.language === 'hinglish' ? 'en-IN' : 'en-US';
       }
-      // Natural warm teacher pacing
-      u.rate = 0.94;
+      // Natural warm teacher pacing scaled by user speed pill (0.85x..1.5x)
+      u.rate = 0.94 * (state.speechRate || 1);
       u.pitch = 1.02;
       u.volume = 1;
       var gotBoundary = false;
@@ -387,13 +394,35 @@
     var checkPos = null;
     if (checkEl) {
       var cy = bottomAfterRows + 12;
-      var cx = 240;
+      var cx = COL_LEFT_X;
       checkEl.style.left = cx + 'px';
       checkEl.style.top = cy + 'px';
       checkPos = { x: cx, y: cy, w: 360, h: checkEl.offsetHeight || 320 };
     }
 
-    var totalH = Math.max(bottomAfterRows + 80, checkPos ? checkPos.y + checkPos.h + 120 : 1000);
+    var cheatEl = document.getElementById('exCheatSheet');
+    var bottomAfterEnd = checkPos ? checkPos.y + checkPos.h + 48 : bottomAfterRows + 24;
+    if (cheatEl) {
+      var sx = checkEl ? COL_RIGHT_X : COL_LEFT_X;
+      var sy = checkEl ? checkPos.y : bottomAfterRows + 12;
+      cheatEl.style.left = sx + 'px';
+      cheatEl.style.top = sy + 'px';
+      bottomAfterEnd = Math.max(bottomAfterEnd, sy + (cheatEl.offsetHeight || 280) + 48);
+    }
+
+    // Place follow-up student Q&A notes cleanly underneath with zero overlap
+    var qaEls = state.worldEl.querySelectorAll('.ex-qa-node');
+    for (var qi = 0; qi < qaEls.length; qi++) {
+      var qCol = qi % 2;
+      var qx = qCol === 1 ? COL_RIGHT_X : COL_LEFT_X;
+      qaEls[qi].style.left = qx + 'px';
+      qaEls[qi].style.top = bottomAfterEnd + 'px';
+      if (qCol === 1 || qi === qaEls.length - 1) {
+        bottomAfterEnd += Math.max(qaEls[qi].offsetHeight || 160, 140) + 32;
+      }
+    }
+
+    var totalH = Math.max(bottomAfterEnd + 160, 1040);
     state.worldEl.style.height = totalH + 'px';
     state.worldEl.style.width = '920px';
 
@@ -868,6 +897,8 @@
         state.showCheck = false;
         state.selectedStep = -1;
         state.answered = null;
+        state.qaNotes = [];
+        state.nudgeOpen = false;
         state.reelByStep = {};
         state.usedDiagrams = {};
         state.usedPhotoUrls = {};
@@ -1094,14 +1125,153 @@
   function updateDockControls() {
     if (!state.dockEl || !state.explanation) return;
     var playBtn = state.dockEl.querySelector('[data-act="play"]');
-    if (playBtn) playBtn.textContent = state.playing ? 'Auto: On' : 'Auto: Off';
-    var voiceBtn = state.dockEl.querySelector('[data-act="voice"]');
-    if (voiceBtn) voiceBtn.textContent = state.speakOn ? 'Voice: On' : 'Voice: Off';
-    var nextBtn = state.dockEl.querySelector('[data-act="next"]');
-    if (nextBtn) {
-      if (state.showCheck) nextBtn.textContent = 'New topic';
-      else if (state.revealedCount >= state.explanation.steps.length) nextBtn.textContent = 'Quiz';
-      else nextBtn.textContent = 'Next step';
+    if (playBtn) {
+      playBtn.textContent = state.playing ? '❚❚' : '▶';
+      playBtn.setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
+    }
+    var segInteractive = state.headEl ? state.headEl.querySelector('[data-mode="interactive"]') : null;
+    var segLecture = state.headEl ? state.headEl.querySelector('[data-mode="lecture"]') : null;
+    if (segInteractive) segInteractive.classList.toggle('on', !state.playing);
+    if (segLecture) segLecture.classList.toggle('on', state.playing);
+    var muteBtn = state.headEl ? state.headEl.querySelector('[data-act="mute"]') : null;
+    if (muteBtn) {
+      muteBtn.textContent = state.speakOn ? '🔊' : '🔇';
+      muteBtn.setAttribute('aria-label', state.speakOn ? 'Mute voice' : 'Turn voice on');
+    }
+    var speedBtn = state.headEl ? state.headEl.querySelector('[data-act="speed"]') : null;
+    if (speedBtn) speedBtn.textContent = String(state.speechRate) + '×';
+  }
+
+  function submitFollowUp(question) {
+    var q = (question || '').trim();
+    if (!q || !state.explanation || state.askBusy) return;
+    state.askBusy = true;
+    state.playing = false;
+    clearBeatTimers();
+    stopSpeech();
+    updateDock(true, 'Thinking...', 'Let me answer "' + q + '" on the board...');
+
+    var noteIdx = state.qaNotes.length;
+    state.qaNotes.push({ question: q, answer: 'Writing answer...', pending: true });
+    renderWorld();
+
+    var curStep = state.explanation.steps[Math.max(0, state.revealedCount - 1)];
+    var contextTopic =
+      state.explanation.title +
+      (curStep ? ' (current step: ' + curStep.heading + ')' : '') +
+      '. Student asks: ' +
+      q;
+
+    fetch('/api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topic: contextTopic,
+        language: state.language,
+        simpler: /lost|simpler|easy|again|confused/i.test(q),
+        stepHeading: curStep ? curStep.heading : '',
+      }),
+    })
+      .then(function (r) {
+        return r.json().catch(function () {
+          return {};
+        }).then(function (data) {
+          return { ok: r.ok, data: data };
+        });
+      })
+      .then(function (res) {
+        state.askBusy = false;
+        if (!res.ok || !res.data || !res.data.explanation || !res.data.explanation.steps || !res.data.explanation.steps.length) {
+          state.qaNotes[noteIdx] = {
+            question: q,
+            answer: (res.data && res.data.message) || 'Gemma is busy right now. Try asking again in a moment.',
+            pending: false,
+          };
+        } else {
+          var first = res.data.explanation.steps[0];
+          state.qaNotes[noteIdx] = {
+            question: q,
+            answer: [first.board, first.say].filter(Boolean).join(' '),
+            pending: false,
+          };
+        }
+        renderWorld();
+        var noteEl = document.getElementById('exQaNode-' + noteIdx);
+        if (noteEl) {
+          focusBox({
+            x: parseInt(noteEl.style.left || '48', 10) || 48,
+            y: parseInt(noteEl.style.top || '900', 10) || 900,
+            w: 340,
+            h: noteEl.offsetHeight || 180,
+          });
+        }
+        var ans = state.qaNotes[noteIdx].answer;
+        var spans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
+        updateDock(true, 'Speaking...', ans);
+        speakSynced(ans, spans, function () {
+          updateDock(false, 'Ask another?', ans, true);
+        });
+      })
+      .catch(function () {
+        state.askBusy = false;
+        state.qaNotes[noteIdx] = {
+          question: q,
+          answer: 'Could not reach Gemma right now. Try again in a moment.',
+          pending: false,
+        };
+        renderWorld();
+        updateDock(false, 'Try again', state.qaNotes[noteIdx].answer, true);
+      });
+  }
+
+  function toggleVoiceAsk(inputEl, micBtn) {
+    var SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SR) {
+      updateDock(false, 'Type below', 'Voice input is not supported in this browser. Type your question instead.', true);
+      return;
+    }
+    if (state.listening && state.recognition) {
+      try {
+        state.recognition.stop();
+      } catch (e) {
+        // ignore
+      }
+      return;
+    }
+    try {
+      stopSpeech();
+      var rec = new SR();
+      rec.lang = state.language === 'hinglish' ? 'en-IN' : 'en-US';
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      state.recognition = rec;
+      state.listening = true;
+      if (micBtn) micBtn.classList.add('listening');
+      rec.onresult = function (ev) {
+        var text = '';
+        for (var i = 0; i < ev.results.length; i++) {
+          text += ev.results[i][0].transcript;
+        }
+        if (inputEl) inputEl.value = text;
+      };
+      rec.onend = function () {
+        state.listening = false;
+        state.recognition = null;
+        if (micBtn) micBtn.classList.remove('listening');
+        if (inputEl && inputEl.value.trim()) {
+          submitFollowUp(inputEl.value.trim());
+          inputEl.value = '';
+        }
+      };
+      rec.onerror = function () {
+        state.listening = false;
+        state.recognition = null;
+        if (micBtn) micBtn.classList.remove('listening');
+      };
+      rec.start();
+    } catch (e) {
+      state.listening = false;
+      if (micBtn) micBtn.classList.remove('listening');
     }
   }
 
@@ -1252,7 +1422,7 @@
             'div',
             {
               id: 'exNode-' + idx,
-              class: 'ex-node' + (state.selectedStep === idx ? ' selected' : ''),
+              class: 'ex-node ex-tone-' + (idx % 4) + (state.selectedStep === idx ? ' selected' : ''),
               onClick: function (ev) {
                 if (ev.target && ev.target.closest('button')) return;
                 state.selectedStep = state.selectedStep === idx ? -1 : idx;
@@ -1306,6 +1476,32 @@
       }
       state.worldEl.appendChild(checkNode);
     }
+
+    // Warm cream Sticky Note Cheat Sheet (matches reference board)
+    if (state.showCheck || state.revealedCount >= exp.steps.length) {
+      var bullets = el('ul', { class: 'ex-cheat-list' });
+      exp.steps.forEach(function (s) {
+        bullets.appendChild(
+          el('li', { text: s.heading + ': ' + (s.highlight || s.board) })
+        );
+      });
+      state.worldEl.appendChild(
+        el('aside', { id: 'exCheatSheet', class: 'ex-cheat-sheet' }, [
+          el('h4', { text: 'Final Cheat Sheet' }),
+          bullets,
+        ])
+      );
+    }
+
+    // Student follow-up Q&A notes pinned directly on the whiteboard
+    state.qaNotes.forEach(function (note, qi) {
+      state.worldEl.appendChild(
+        el('div', { id: 'exQaNode-' + qi, class: 'ex-qa-node' }, [
+          el('span', { class: 'ex-qa-q', text: note.question }),
+          el('div', { class: 'ex-qa-a', text: note.answer }),
+        ])
+      );
+    });
 
     reflowBoardLayout();
   }
@@ -1437,7 +1633,8 @@
 
     var isBoard = state.phase === 'board' && Boolean(state.explanation);
     state.zoomPillEl.style.display = isBoard ? 'inline-flex' : 'none';
-    state.fitBtnEl.style.display = isBoard ? 'inline-flex' : 'none';
+    if (state.headRightEl) state.headRightEl.style.display = isBoard ? 'flex' : 'none';
+    if (state.titleEl) state.titleEl.style.display = isBoard ? 'none' : 'block';
 
     if (isBoard) {
       state.titleEl.textContent = state.explanation.title;
@@ -1452,74 +1649,118 @@
       attachStagePan(state.stageEl);
       state.bodyEl.appendChild(state.stageEl);
 
+      // Build floating bottom-center ASK dock (exact reference layout)
+      var askInput = el('input', {
+        type: 'text',
+        class: 'ex-ask-input',
+        placeholder: 'Type a message or ask anything...',
+        'aria-label': 'Ask the tutor a question',
+        maxlength: '240',
+      });
+      var micBtn = el('button', {
+        type: 'button',
+        class: 'ex-mic-btn',
+        'aria-label': 'Speak your question',
+        text: '🎤',
+        onClick: function () {
+          toggleVoiceAsk(askInput, micBtn);
+        },
+      });
+      var sendBtn = el('button', {
+        type: 'submit',
+        class: 'ex-ask-send',
+        'aria-label': 'Send question',
+        text: '↑',
+      });
+      var askForm = el('form', { class: 'ex-ask-form' }, [micBtn, askInput, sendBtn]);
+      askForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var val = askInput.value.trim();
+        if (!val) return;
+        askInput.value = '';
+        submitFollowUp(val);
+      });
+
+      var nudgePop = state.nudgeOpen
+        ? el('div', { class: 'ex-nudge-pop', role: 'menu' }, [
+            el('button', {
+              type: 'button',
+              text: "I'm lost — simpler",
+              onClick: function () {
+                state.nudgeOpen = false;
+                submitFollowUp("I'm lost, explain the current step in a much simpler way with an analogy.");
+              },
+            }),
+            el('button', {
+              type: 'button',
+              text: 'Give an example',
+              onClick: function () {
+                state.nudgeOpen = false;
+                submitFollowUp('Give me one short everyday example of this.');
+              },
+            }),
+            el('button', {
+              type: 'button',
+              text: 'Next step →',
+              onClick: function () {
+                state.nudgeOpen = false;
+                writeNextOnBoard();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              text: 'Fit entire board',
+              onClick: function () {
+                state.nudgeOpen = false;
+                fitAllNodes();
+                render();
+              },
+            }),
+          ])
+        : null;
+
       state.dockEl = el('div', { class: 'ex-dock' }, [
-        el('div', { class: 'ex-dock-top' }, [
-          el('div', { class: 'ex-dock-avatar' }, [buildTutorAvatar(true, 'Speaking...')]),
-          el('div', { class: 'ex-karaoke' }),
-        ]),
-        el('div', { class: 'ex-dock-controls' }, [
+        el('div', { class: 'ex-dock-left' }, [
           el('button', {
             type: 'button',
+            class: 'ex-follow-btn',
+            text: '⛶ Follow me',
+            onClick: function () {
+              var idx = Math.max(0, state.revealedCount - 1);
+              if (state.layoutPositions[idx]) focusBox(state.layoutPositions[idx]);
+            },
+          }),
+          el('div', { class: 'ex-dock-avatar' }, [buildTutorAvatar(true, 'Speaking...')]),
+        ]),
+        el('div', { class: 'ex-dock-center' }, [
+          el('div', { class: 'ex-karaoke' }),
+          askForm,
+        ]),
+        el('div', { class: 'ex-dock-right' }, [
+          nudgePop,
+          el('button', {
+            type: 'button',
+            class: 'ex-round-btn',
             'data-act': 'play',
-            text: state.playing ? 'Auto: On' : 'Auto: Off',
+            'aria-label': state.playing ? 'Pause' : 'Play',
+            text: state.playing ? '❚❚' : '▶',
             onClick: toggleAutoWrite,
           }),
           el('button', {
             type: 'button',
-            'data-act': 'voice',
-            text: state.speakOn ? 'Voice: On' : 'Voice: Off',
+            class: 'ex-round-btn',
+            'aria-label': 'Quick replies',
+            text: '✋',
             onClick: function () {
-              state.speakOn = !state.speakOn;
-              if (!state.speakOn) {
-                stopSpeech();
-                state.voiceDone = true;
-                updateDock(false, 'Muted', null, true);
-              } else {
-                var curIdx = Math.max(0, state.revealedCount - 1);
-                var cur = state.explanation.steps[curIdx];
-                var spans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
-                if (cur) {
-                  spans.forEach(function (s) {
-                    s.classList.remove('on');
-                  });
-                  state.voiceDone = false;
-                  updateDock(true, 'Speaking...', cur.say);
-                  speakSynced(cur.say, spans, function () {
-                    updateDock(false, 'Next ready', cur.say, true);
-                    state.voiceDone = true;
-                    maybeAutoAdvance(curIdx);
-                  });
-                }
-              }
-              updateDockControls();
-            },
-          }),
-          el('button', {
-            type: 'button',
-            text: 'Fit',
-            onClick: fitAllNodes,
-          }),
-          el('button', {
-            type: 'button',
-            class: 'main',
-            'data-act': 'next',
-            text: 'Next step',
-            onClick: function () {
-              if (state.showCheck) {
-                clearBeatTimers();
-                stopSpeech();
-                state.phase = 'compose';
-                state.explanation = null;
-                render();
-              } else {
-                writeNextOnBoard();
-              }
+              state.nudgeOpen = !state.nudgeOpen;
+              render();
             },
           }),
         ]),
       ]);
       state.viewEl.appendChild(state.dockEl);
       renderWorld();
+      applyCamera(false);
       return;
     }
 
@@ -1627,17 +1868,108 @@
       ]
     );
 
-    state.headEl = el('div', { class: 'ex-head' }, [
+    state.headRightEl = el('div', { class: 'ex-head-right', style: 'display:none' }, [
+      el('div', { class: 'ex-mode-seg', role: 'group', 'aria-label': 'Teaching style' }, [
+        el('button', {
+          type: 'button',
+          'data-mode': 'interactive',
+          class: !state.playing ? 'on' : '',
+          text: 'Interactive',
+          onClick: function () {
+            state.playing = false;
+            if (state.advanceTimer) {
+              clearTimeout(state.advanceTimer);
+              state.advanceTimer = null;
+            }
+            updateDockControls();
+          },
+        }),
+        el('button', {
+          type: 'button',
+          'data-mode': 'lecture',
+          class: state.playing ? 'on' : '',
+          text: 'Lecture',
+          onClick: function () {
+            state.playing = true;
+            if (state.boardTypingDone && state.voiceDone) maybeAutoAdvance(state.currentStepIdx);
+            updateDockControls();
+          },
+        }),
+      ]),
+      el('button', {
+        type: 'button',
+        class: 'ex-speed-btn',
+        'data-act': 'speed',
+        'aria-label': 'Speech speed',
+        text: '1×',
+        onClick: function () {
+          var speeds = [0.85, 1, 1.25, 1.5];
+          var next = speeds[(speeds.indexOf(state.speechRate) + 1) % speeds.length];
+          state.speechRate = next;
+          updateDockControls();
+        },
+      }),
       el('button', {
         type: 'button',
         class: 'ex-icon-btn',
-        'aria-label': 'Close Explain it live',
-        text: '‹',
-        onClick: closeView,
+        'data-act': 'mute',
+        style: 'min-width:34px;min-height:34px;font-size:15px',
+        'aria-label': 'Mute voice',
+        text: '🔊',
+        onClick: function () {
+          state.speakOn = !state.speakOn;
+          if (!state.speakOn) {
+            stopSpeech();
+            state.voiceDone = true;
+            updateDock(false, 'Muted', null, true);
+          } else {
+            var curIdx = Math.max(0, state.revealedCount - 1);
+            var cur = state.explanation && state.explanation.steps[curIdx];
+            var spans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
+            if (cur) {
+              spans.forEach(function (s) {
+                s.classList.remove('on');
+              });
+              state.voiceDone = false;
+              updateDock(true, 'Speaking...', cur.say);
+              speakSynced(cur.say, spans, function () {
+                updateDock(false, 'Next ready', cur.say, true);
+                state.voiceDone = true;
+                maybeAutoAdvance(curIdx);
+              });
+            }
+          }
+          updateDockControls();
+        },
       }),
-      state.titleEl,
-      state.fitBtnEl,
-      state.zoomPillEl,
+      el('button', {
+        type: 'button',
+        class: 'ex-end-btn',
+        text: 'End',
+        onClick: function () {
+          clearBeatTimers();
+          stopSpeech();
+          state.phase = 'compose';
+          state.explanation = null;
+          state.nudgeOpen = false;
+          render();
+        },
+      }),
+    ]);
+
+    state.headEl = el('div', { class: 'ex-head' }, [
+      el('div', { class: 'ex-head-left' }, [
+        el('button', {
+          type: 'button',
+          class: 'ex-icon-btn',
+          'aria-label': 'Close Explain it live',
+          text: '‹',
+          onClick: closeView,
+        }),
+        state.titleEl,
+        state.zoomPillEl,
+      ]),
+      state.headRightEl,
     ]);
 
     state.bodyEl = el('div', {

@@ -44,6 +44,7 @@
     // Auto mode ON by default — waits for voice + pencil to FINISH before advancing!
     playing: true,
     speakOn: true,
+    speechRate: 1,
     activeUtterance: null,
     beatTimers: [],
     advanceTimer: null,
@@ -52,6 +53,11 @@
     currentStepIdx: -1,
     voicesReady: false,
     answered: null,
+    qaNotes: [],
+    askBusy: false,
+    nudgeOpen: false,
+    listening: false,
+    recognition: null,
     errorTitle: '',
     errorNext: '',
     reelByStep: {},
@@ -61,6 +67,7 @@
     bodyEl: null,
     titleEl: null,
     fitBtnEl: null,
+    headRightEl: null,
     zoomPillEl: null,
     zoomValEl: null,
     stageEl: null,
@@ -100,6 +107,51 @@
     }
     if (text !== undefined) n.textContent = text;
     return n;
+  }
+
+  function uiIcon(name, size) {
+    var sz = String(size || 18);
+    var svg = svgEl('svg', {
+      width: sz,
+      height: sz,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '1.9',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+      style: 'display:block;flex:none',
+    });
+    if (name === 'mic') {
+      svg.appendChild(svgEl('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3 }));
+      svg.appendChild(svgEl('path', { d: 'M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8' }));
+    } else if (name === 'volume') {
+      svg.appendChild(svgEl('path', { d: 'M11 5 6 9H3v6h3l5 4V5z' }));
+      svg.appendChild(svgEl('path', { d: 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13' }));
+    } else if (name === 'mute') {
+      svg.appendChild(svgEl('path', { d: 'M11 5 6 9H3v6h3l5 4V5z' }));
+      svg.appendChild(svgEl('path', { d: 'm22 9-6 6M16 9l6 6' }));
+    } else if (name === 'pause') {
+      svg.appendChild(svgEl('rect', { x: 7, y: 5, width: 3.5, height: 14, rx: 1, fill: 'currentColor', stroke: 'none' }));
+      svg.appendChild(svgEl('rect', { x: 13.5, y: 5, width: 3.5, height: 14, rx: 1, fill: 'currentColor', stroke: 'none' }));
+    } else if (name === 'play') {
+      svg.appendChild(svgEl('path', { d: 'M7 5v14l11-7z', fill: 'currentColor', stroke: 'none' }));
+    } else if (name === 'hand') {
+      svg.appendChild(svgEl('path', { d: 'M18 11V6a1.5 1.5 0 0 0-3 0v4M15 10V4.5a1.5 1.5 0 0 0-3 0V10M12 10V5.5a1.5 1.5 0 0 0-3 0V12M9 12V9a1.5 1.5 0 0 0-3 0v4.5a6.5 6.5 0 0 0 13 0V9a1.5 1.5 0 0 0-3 0' }));
+    } else if (name === 'focus') {
+      svg.appendChild(svgEl('path', { d: 'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3' }));
+      svg.appendChild(svgEl('circle', { cx: 12, cy: 12, r: 2.2, fill: 'currentColor', stroke: 'none' }));
+    } else if (name === 'pencil') {
+      svg.appendChild(svgEl('path', { d: 'M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z' }));
+    } else if (name === 'send') {
+      svg.appendChild(svgEl('path', { d: 'M12 19V5M5 12l7-7 7 7' }));
+    } else if (name === 'back') {
+      svg.appendChild(svgEl('path', { d: 'm15 6-6 6 6 6' }));
+    } else if (name === 'check') {
+      svg.appendChild(svgEl('path', { d: 'm5 12.5 4.5 4.5L19 7.5' }));
+    }
+    return svg;
   }
 
   function clearBeatTimers() {
@@ -159,10 +211,17 @@
     var bestScore = -1;
     for (var i = 0; i < voices.length; i++) {
       var v = voices[i];
-      var name = ((v.name || '') + ' ' + (v.lang || '')).toLowerCase();
+      var vLang = (v.lang || '').toLowerCase();
+      var name = ((v.name || '') + ' ' + vLang).toLowerCase();
+      // Hard filter: NEVER pick a non-English/non-Hindi voice (e.g. Japanese, Korean, etc.)
+      if (isHinglish) {
+        if (!/^(en|hi)(-|$)/.test(vLang)) continue;
+      } else {
+        if (!/^en(-|$)/.test(vLang)) continue;
+      }
       var score = 0;
-      if (isHinglish && /en-in|hi-in/.test(name)) score += 45;
-      else if (!isHinglish && /^en(-|_)/i.test(v.lang || '')) score += 22;
+      if (isHinglish && /^(en-in|hi-in|hi)/.test(vLang)) score += 50;
+      else if (!isHinglish && /^en(-|_)/i.test(vLang)) score += 30;
       if (/natural|neural|online/.test(name)) score += 40;
       if (/aria|ava|jenny|sonia|samantha|neerja|libby|google/.test(name)) score += 18;
       if (/microsoft david|espeak|festival|compact/.test(name)) score -= 25;
@@ -202,8 +261,8 @@
       } else {
         u.lang = state.language === 'hinglish' ? 'en-IN' : 'en-US';
       }
-      // Natural warm teacher pacing
-      u.rate = 0.94;
+      // Natural warm teacher pacing scaled by user speed pill (0.85x..1.5x)
+      u.rate = 0.94 * (state.speechRate || 1);
       u.pitch = 1.02;
       u.volume = 1;
       var gotBoundary = false;
@@ -356,38 +415,63 @@
       if (n) nodes.push(n);
     }
 
-    // Track bottom Y of Left & Right columns separately so ZERO nodes ever overlap!
-    var leftBottom = ROW_START_Y;
-    var rightBottom = ROW_START_Y + 36;
+    // Row-aligned 2-column layout so pairs share a clean baseline & zero arrows ever skim a node!
+    var rowTop = ROW_START_Y;
+    var rowMaxH = 0;
     state.layoutPositions = [];
 
     nodes.forEach(function (node, idx) {
-      var isRight = idx % 2 === 1;
-      var x = isRight ? COL_RIGHT_X : COL_LEFT_X;
-      var y = isRight ? rightBottom : leftBottom;
+      var col = idx % 2;
+      if (col === 0 && idx > 0) {
+        rowTop += rowMaxH + ROW_MIN_GAP;
+        rowMaxH = 0;
+      }
+      var x = col === 1 ? COL_RIGHT_X : COL_LEFT_X;
       node.style.left = x + 'px';
-      node.style.top = y + 'px';
-      var h = Math.max(260, node.offsetHeight || 340);
-      state.layoutPositions[idx] = { x: x, y: y, w: NODE_W, h: h };
-      if (isRight) rightBottom = y + h + ROW_MIN_GAP;
-      else leftBottom = y + h + ROW_MIN_GAP;
+      node.style.top = rowTop + 'px';
+      var h = Math.max(240, node.offsetHeight || 320);
+      if (h > rowMaxH) rowMaxH = h;
+      state.layoutPositions[idx] = { x: x, y: rowTop, w: NODE_W, h: h };
     });
 
+    var bottomAfterRows = nodes.length ? rowTop + rowMaxH + ROW_MIN_GAP : ROW_START_Y + 320;
     var checkEl = document.getElementById('exCheckNode');
     var checkPos = null;
     if (checkEl) {
-      var cy = Math.max(leftBottom, rightBottom) + 12;
-      var cx = 240;
+      var cy = bottomAfterRows + 12;
+      var cx = COL_LEFT_X;
       checkEl.style.left = cx + 'px';
       checkEl.style.top = cy + 'px';
       checkPos = { x: cx, y: cy, w: 360, h: checkEl.offsetHeight || 320 };
     }
 
-    var totalH = Math.max(leftBottom, rightBottom, checkPos ? checkPos.y + checkPos.h + 120 : 1100);
+    var cheatEl = document.getElementById('exCheatSheet');
+    var bottomAfterEnd = checkPos ? checkPos.y + checkPos.h + 48 : bottomAfterRows + 24;
+    if (cheatEl) {
+      var sx = checkEl ? COL_RIGHT_X : COL_LEFT_X;
+      var sy = checkEl ? checkPos.y : bottomAfterRows + 12;
+      cheatEl.style.left = sx + 'px';
+      cheatEl.style.top = sy + 'px';
+      bottomAfterEnd = Math.max(bottomAfterEnd, sy + (cheatEl.offsetHeight || 280) + 48);
+    }
+
+    // Place follow-up student Q&A notes cleanly underneath with zero overlap
+    var qaEls = state.worldEl.querySelectorAll('.ex-qa-node');
+    for (var qi = 0; qi < qaEls.length; qi++) {
+      var qCol = qi % 2;
+      var qx = qCol === 1 ? COL_RIGHT_X : COL_LEFT_X;
+      qaEls[qi].style.left = qx + 'px';
+      qaEls[qi].style.top = bottomAfterEnd + 'px';
+      if (qCol === 1 || qi === qaEls.length - 1) {
+        bottomAfterEnd += Math.max(qaEls[qi].offsetHeight || 160, 140) + 32;
+      }
+    }
+
+    var totalH = Math.max(bottomAfterEnd + 160, 1040);
     state.worldEl.style.height = totalH + 'px';
     state.worldEl.style.width = '920px';
 
-    // Re-draw curved outer-edge SVG connector arrows using exact measured boxes
+    // Re-draw curved outer-edge SVG connector arrows strictly through open gutters
     var linksSvg = state.worldEl.querySelector('.ex-links-svg');
     if (linksSvg) {
       linksSvg.setAttribute('viewBox', '0 0 920 ' + totalH);
@@ -395,25 +479,42 @@
       for (var l = 0; l < state.layoutPositions.length - 1; l++) {
         var a = state.layoutPositions[l];
         var b = state.layoutPositions[l + 1];
-        var x1, y1, x2, y2, cx1, cy1;
+        var d;
         if (b.x > a.x) {
-          x1 = a.x + a.w + 4;
-          y1 = a.y + 72;
-          x2 = b.x - 6;
-          y2 = b.y + 72;
-          cx1 = (x1 + x2) / 2;
-          cy1 = Math.min(y1, y2) - 48;
+          // Left -> Right within the same row: clean arc between outer edges
+          var x1 = a.x + a.w + 4;
+          var y1 = a.y + 72;
+          var x2 = b.x - 6;
+          var y2 = b.y + 72;
+          d = 'M ' + x1 + ' ' + y1 + ' Q ' + ((x1 + x2) / 2) + ' ' + (y1 - 44) + ', ' + x2 + ' ' + y2;
         } else {
-          x1 = a.x + a.w / 2;
-          y1 = a.y + a.h + 4;
-          x2 = b.x + b.w + 4;
-          y2 = b.y + 44;
-          cx1 = a.x + 80;
-          cy1 = b.y + 10;
+          // Right -> Next Row Left: route strictly through the open horizontal gutter!
+          var startX = a.x + a.w / 2;
+          var startY = a.y + a.h + 4;
+          var gutterY = b.y - ROW_MIN_GAP / 2;
+          var endX = b.x + b.w / 2;
+          var endY = b.y - 6;
+          d =
+            'M ' +
+            startX +
+            ' ' +
+            startY +
+            ' C ' +
+            startX +
+            ' ' +
+            gutterY +
+            ', ' +
+            endX +
+            ' ' +
+            gutterY +
+            ', ' +
+            endX +
+            ' ' +
+            endY;
         }
         linksSvg.appendChild(
           svgEl('path', {
-            d: 'M ' + x1 + ' ' + y1 + ' Q ' + cx1 + ' ' + cy1 + ', ' + x2 + ' ' + y2,
+            d: d,
             stroke: LINK_COLORS[l % LINK_COLORS.length],
             'stroke-dasharray': l % 2 === 1 ? '10 8' : '',
             class: 'ex-link-path',
@@ -445,16 +546,27 @@
     }
   }
 
+  function getViewportInsets() {
+    var topInset = 72;
+    var bottomInset = 148;
+    var hud = state.stageEl ? state.stageEl.querySelector('.ex-hud-stack') : null;
+    if (hud && hud.offsetHeight) topInset = Math.max(topInset, hud.offsetHeight + 22);
+    if (state.dockEl && state.dockEl.offsetHeight) {
+      bottomInset = Math.max(bottomInset, state.dockEl.offsetHeight + 20);
+    }
+    return { top: topInset, bottom: bottomInset };
+  }
+
   function focusBox(box, targetZoom) {
     if (!state.stageEl || !box) return;
     var vw = state.stageEl.clientWidth || 390;
     var vh = state.stageEl.clientHeight || 520;
-    var topInset = 68; // clears floating Today's Path pill bar cleanly
-    var usableH = Math.max(240, vh - topInset - 18);
-    var z = targetZoom || Math.min(1, (vw - 24) / box.w);
-    state.zoom = Math.max(0.32, Math.min(1.35, Math.round(z * 100) / 100));
+    var insets = getViewportInsets();
+    var usableH = Math.max(180, vh - insets.top - insets.bottom);
+    var z = targetZoom || Math.min(1, (vw - 24) / box.w, usableH / Math.max(240, box.h));
+    state.zoom = Math.max(0.28, Math.min(1.3, Math.round(z * 100) / 100));
     state.camX = vw / 2 - (box.x + box.w / 2) * state.zoom;
-    state.camY = topInset + Math.max(6, (usableH - box.h * state.zoom) / 2) - box.y * state.zoom;
+    state.camY = insets.top + Math.max(4, (usableH - box.h * state.zoom) / 2) - box.y * state.zoom;
     applyCamera(true);
   }
 
@@ -470,16 +582,21 @@
     var checkEl = document.getElementById('exCheckNode');
     if (checkEl) {
       var ct = parseInt(checkEl.style.top || '0', 10) || 0;
-      maxY = Math.max(maxY, ct + (checkEl.offsetHeight || 320) + 60);
+      maxY = Math.max(maxY, ct + (checkEl.offsetHeight || 320) + 40);
+    }
+    var cheatEl = document.getElementById('exCheatSheet');
+    if (cheatEl) {
+      var st = parseInt(cheatEl.style.top || '0', 10) || 0;
+      maxY = Math.max(maxY, st + (cheatEl.offsetHeight || 280) + 40);
     }
     var vw = state.stageEl.clientWidth || 390;
     var vh = state.stageEl.clientHeight || 520;
-    var topInset = 66;
-    var zx = (vw - 24) / maxX;
-    var zy = (vh - topInset - 28) / maxY;
-    state.zoom = Math.max(0.24, Math.min(0.95, Math.round(Math.min(zx, zy) * 100) / 100));
+    var insets = getViewportInsets();
+    var zx = (vw - 20) / maxX;
+    var zy = (vh - insets.top - insets.bottom) / maxY;
+    state.zoom = Math.max(0.22, Math.min(0.95, Math.round(Math.min(zx, zy) * 100) / 100));
     state.camX = (vw - maxX * state.zoom) / 2;
-    state.camY = topInset;
+    state.camY = insets.top;
     applyCamera(true);
   }
 
@@ -645,88 +762,6 @@
       svg.appendChild(svgEl('polyline', { points: '132,26 142,14 154,38 166,14 178,38 190,14 202,38 208,26', fill: 'none', stroke: '#d64545', 'stroke-width': 2.6, class: 'ex-stroke' }));
       svg.appendChild(svgEl('text', { x: 170, y: 56, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#d64545' }, 'Resistor (R)'));
       svg.appendChild(svgEl('text', { x: 170, y: 146, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#12203b' }, 'Current I = V ÷ R'));
-      return svg;
-    }
-
-    var cap = String(step.heading || '').slice(0, 34);
-
-    if (!state.usedDiagrams.maths && /graph|curve|function|parabola|slope|axis|axes|quadratic|linear|derivative|integral|sine|cosine|gradient/.test(hay)) {
-      state.usedDiagrams.maths = true;
-      svg.appendChild(svgEl('line', { x1: 40, y1: 130, x2: 300, y2: 130, stroke: '#12203b', 'stroke-width': 2.4, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('polygon', { points: '300,130 290,126 290,134', fill: '#12203b' }));
-      svg.appendChild(svgEl('line', { x1: 40, y1: 130, x2: 40, y2: 18, stroke: '#12203b', 'stroke-width': 2.4, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('polygon', { points: '40,18 36,28 44,28', fill: '#12203b' }));
-      [80, 140, 200, 260].forEach(function (x) {
-        svg.appendChild(svgEl('line', { x1: x, y1: 130, x2: x, y2: 125, stroke: '#5c667a', 'stroke-width': 1.6 }));
-      });
-      [60, 90, 120].forEach(function (y) {
-        svg.appendChild(svgEl('line', { x1: 40, y1: y, x2: 45, y2: y, stroke: '#5c667a', 'stroke-width': 1.6 }));
-      });
-      svg.appendChild(svgEl('polyline', { points: '52,124 84,96 116,74 148,62 180,62 212,74 244,96 276,124', fill: 'none', stroke: '#0071e3', 'stroke-width': 2.8, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('text', { x: 304, y: 146, 'font-size': 11, 'font-weight': 700, fill: '#12203b' }, 'x'));
-      svg.appendChild(svgEl('text', { x: 24, y: 20, 'font-size': 11, 'font-weight': 700, fill: '#12203b' }, 'y'));
-      svg.appendChild(svgEl('text', { x: 196, y: 52, 'font-size': 11, 'font-weight': 700, fill: '#0071e3' }, 'f(x)'));
-      svg.appendChild(svgEl('text', { x: 170, y: 162, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, cap));
-      return svg;
-    }
-
-    if (!state.usedDiagrams.chem && /molecul|atom|bond|water|h2o|covalent|ionic|reaction|compound|electron|valen/.test(hay)) {
-      state.usedDiagrams.chem = true;
-      svg.appendChild(svgEl('line', { x1: 132, y1: 98, x2: 104, y2: 122, stroke: '#12203b', 'stroke-width': 2.6, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('line', { x1: 168, y1: 98, x2: 196, y2: 122, stroke: '#12203b', 'stroke-width': 2.6, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('circle', { cx: 150, cy: 82, r: 30, fill: '#dbeafe', stroke: '#0071e3', 'stroke-width': 2.6, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('text', { x: 150, y: 88, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 800, fill: '#0b3f7a' }, 'O'));
-      svg.appendChild(svgEl('circle', { cx: 96, cy: 128, r: 19, fill: '#fee2e2', stroke: '#d64545', 'stroke-width': 2.4, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('text', { x: 96, y: 134, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#8a1c1c' }, 'H'));
-      svg.appendChild(svgEl('circle', { cx: 204, cy: 128, r: 19, fill: '#fee2e2', stroke: '#d64545', 'stroke-width': 2.4, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('text', { x: 204, y: 134, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#8a1c1c' }, 'H'));
-      svg.appendChild(svgEl('text', { x: 150, y: 44, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, 'shared pair of electrons'));
-      svg.appendChild(svgEl('text', { x: 262, y: 90, 'font-size': 12, 'font-weight': 700, fill: '#0071e3' }, 'H₂O'));
-      return svg;
-    }
-
-    if (!state.usedDiagrams.force && /force|friction|newton|gravity|tension|weight|free.body|incline|push|pull|moment|torque/.test(hay)) {
-      state.usedDiagrams.force = true;
-      svg.appendChild(svgEl('rect', { x: 136, y: 62, width: 70, height: 46, rx: 6, fill: '#f0f4ff', stroke: '#12203b', 'stroke-width': 2.4, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('line', { x1: 208, y1: 85, x2: 292, y2: 85, stroke: '#0071e3', 'stroke-width': 2.8, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('polygon', { points: '292,85 280,80 280,90', fill: '#0071e3' }));
-      svg.appendChild(svgEl('text', { x: 252, y: 74, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#0071e3' }, 'Push'));
-      svg.appendChild(svgEl('line', { x1: 134, y1: 85, x2: 50, y2: 85, stroke: '#d64545', 'stroke-width': 2.8, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('polygon', { points: '50,85 62,80 62,90', fill: '#d64545' }));
-      svg.appendChild(svgEl('text', { x: 92, y: 74, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#d64545' }, 'Friction'));
-      svg.appendChild(svgEl('line', { x1: 171, y1: 110, x2: 171, y2: 146, stroke: '#1e8e4e', 'stroke-width': 2.8, class: 'ex-stroke' }));
-      svg.appendChild(svgEl('polygon', { points: '171,146 166,134 176,134', fill: '#1e8e4e' }));
-      svg.appendChild(svgEl('text', { x: 196, y: 142, 'font-size': 11, 'font-weight': 700, fill: '#1e8e4e' }, 'Weight'));
-      svg.appendChild(svgEl('text', { x: 171, y: 40, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, cap));
-      return svg;
-    }
-
-    if (!state.usedDiagrams.timeline && /history|timeline|revolution|war|empire|movement|dynasty|century|independence|treaty|ancient|medieval|colonial/.test(hay)) {
-      state.usedDiagrams.timeline = true;
-      svg.appendChild(svgEl('line', { x1: 26, y1: 92, x2: 314, y2: 92, stroke: '#12203b', 'stroke-width': 3, class: 'ex-stroke' }));
-      [70, 140, 210, 280].forEach(function (x) {
-        svg.appendChild(svgEl('circle', { cx: x, cy: 92, r: 8, fill: '#ffd84d', stroke: '#f59e0b', 'stroke-width': 2.4, class: 'ex-stroke' }));
-      });
-      ['Before', 'Turning point', 'After', 'Today'].forEach(function (t, i) {
-        svg.appendChild(svgEl('text', { x: [70, 140, 210, 280][i], y: 118, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 700, fill: '#5c667a' }, t));
-      });
-      svg.appendChild(svgEl('text', { x: 170, y: 44, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, cap));
-      return svg;
-    }
-
-    if (!state.usedDiagrams.flow && /process|steps|cycle|stage|digest|photosynth|respirat|bill|law|election|water cycle|how .* works|sequence/.test(hay)) {
-      state.usedDiagrams.flow = true;
-      var fx = [10, 92, 174, 256];
-      fx.forEach(function (x, i) {
-        svg.appendChild(svgEl('rect', { x: x, y: 64, width: 66, height: 40, rx: 8, fill: i === 0 ? '#e9f8ef' : '#f0f4ff', stroke: i === 0 ? '#1e8e4e' : '#0071e3', 'stroke-width': 2, class: 'ex-stroke' }));
-        svg.appendChild(svgEl('text', { x: x + 33, y: 89, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#12203b' }, String(i + 1)));
-        if (i < fx.length - 1) {
-          svg.appendChild(svgEl('line', { x1: x + 68, y1: 84, x2: x + 80, y2: 84, stroke: '#5c667a', 'stroke-width': 2.2, class: 'ex-stroke' }));
-          svg.appendChild(svgEl('polygon', { points: (x + 82) + ',84 ' + (x + 74) + ',80 ' + (x + 74) + ',88', fill: '#5c667a' }));
-        }
-      });
-      svg.appendChild(svgEl('text', { x: 170, y: 40, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#12203b' }, cap));
-      svg.appendChild(svgEl('text', { x: 170, y: 132, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: '#5c667a' }, 'each step feeds the next'));
       return svg;
     }
 
@@ -923,6 +958,8 @@
         state.showCheck = false;
         state.selectedStep = -1;
         state.answered = null;
+        state.qaNotes = [];
+        state.nudgeOpen = false;
         state.reelByStep = {};
         state.usedDiagrams = {};
         state.usedPhotoUrls = {};
@@ -1149,14 +1186,155 @@
   function updateDockControls() {
     if (!state.dockEl || !state.explanation) return;
     var playBtn = state.dockEl.querySelector('[data-act="play"]');
-    if (playBtn) playBtn.textContent = state.playing ? 'Auto: On' : 'Auto: Off';
-    var voiceBtn = state.dockEl.querySelector('[data-act="voice"]');
-    if (voiceBtn) voiceBtn.textContent = state.speakOn ? 'Voice: On' : 'Voice: Off';
-    var nextBtn = state.dockEl.querySelector('[data-act="next"]');
-    if (nextBtn) {
-      if (state.showCheck) nextBtn.textContent = 'New topic';
-      else if (state.revealedCount >= state.explanation.steps.length) nextBtn.textContent = 'Quiz';
-      else nextBtn.textContent = 'Next step';
+    if (playBtn) {
+      playBtn.innerHTML = '';
+      playBtn.appendChild(uiIcon(state.playing ? 'pause' : 'play', 16));
+      playBtn.setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
+    }
+    var segInteractive = state.headEl ? state.headEl.querySelector('[data-mode="interactive"]') : null;
+    var segLecture = state.headEl ? state.headEl.querySelector('[data-mode="lecture"]') : null;
+    if (segInteractive) segInteractive.classList.toggle('on', !state.playing);
+    if (segLecture) segLecture.classList.toggle('on', state.playing);
+    var muteBtn = state.headEl ? state.headEl.querySelector('[data-act="mute"]') : null;
+    if (muteBtn) {
+      muteBtn.innerHTML = '';
+      muteBtn.appendChild(uiIcon(state.speakOn ? 'volume' : 'mute', 16));
+      muteBtn.setAttribute('aria-label', state.speakOn ? 'Mute voice' : 'Turn voice on');
+    }
+    var speedBtn = state.headEl ? state.headEl.querySelector('[data-act="speed"]') : null;
+    if (speedBtn) speedBtn.textContent = String(state.speechRate) + '×';
+  }
+
+  function submitFollowUp(question) {
+    var q = (question || '').trim();
+    if (!q || !state.explanation || state.askBusy) return;
+    state.askBusy = true;
+    state.playing = false;
+    clearBeatTimers();
+    stopSpeech();
+    updateDock(true, 'Thinking...', 'Let me answer "' + q + '" on the board...');
+
+    var noteIdx = state.qaNotes.length;
+    state.qaNotes.push({ question: q, answer: 'Writing answer...', pending: true });
+    renderWorld();
+
+    var curStep = state.explanation.steps[Math.max(0, state.revealedCount - 1)];
+    var contextTopic =
+      state.explanation.title +
+      (curStep ? ' (current step: ' + curStep.heading + ')' : '') +
+      '. Student asks: ' +
+      q;
+
+    fetch('/api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topic: contextTopic,
+        language: state.language,
+        simpler: /lost|simpler|easy|again|confused/i.test(q),
+        stepHeading: curStep ? curStep.heading : '',
+      }),
+    })
+      .then(function (r) {
+        return r.json().catch(function () {
+          return {};
+        }).then(function (data) {
+          return { ok: r.ok, data: data };
+        });
+      })
+      .then(function (res) {
+        state.askBusy = false;
+        if (!res.ok || !res.data || !res.data.explanation || !res.data.explanation.steps || !res.data.explanation.steps.length) {
+          state.qaNotes[noteIdx] = {
+            question: q,
+            answer: (res.data && res.data.message) || 'Gemma is busy right now. Try asking again in a moment.',
+            pending: false,
+          };
+        } else {
+          var first = res.data.explanation.steps[0];
+          state.qaNotes[noteIdx] = {
+            question: q,
+            answer: [first.board, first.say].filter(Boolean).join(' '),
+            pending: false,
+          };
+        }
+        renderWorld();
+        var noteEl = document.getElementById('exQaNode-' + noteIdx);
+        if (noteEl) {
+          focusBox({
+            x: parseInt(noteEl.style.left || '48', 10) || 48,
+            y: parseInt(noteEl.style.top || '900', 10) || 900,
+            w: 340,
+            h: noteEl.offsetHeight || 180,
+          });
+        }
+        var ans = state.qaNotes[noteIdx].answer;
+        var spans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
+        updateDock(true, 'Speaking...', ans);
+        speakSynced(ans, spans, function () {
+          updateDock(false, 'Ask another?', ans, true);
+        });
+      })
+      .catch(function () {
+        state.askBusy = false;
+        state.qaNotes[noteIdx] = {
+          question: q,
+          answer: 'Could not reach Gemma right now. Try again in a moment.',
+          pending: false,
+        };
+        renderWorld();
+        updateDock(false, 'Try again', state.qaNotes[noteIdx].answer, true);
+      });
+  }
+
+  function toggleVoiceAsk(inputEl, micBtn) {
+    var SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SR) {
+      updateDock(false, 'Type below', 'Voice input is not supported in this browser. Type your question instead.', true);
+      return;
+    }
+    if (state.listening && state.recognition) {
+      try {
+        state.recognition.stop();
+      } catch (e) {
+        // ignore
+      }
+      return;
+    }
+    try {
+      stopSpeech();
+      var rec = new SR();
+      rec.lang = state.language === 'hinglish' ? 'en-IN' : 'en-US';
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      state.recognition = rec;
+      state.listening = true;
+      if (micBtn) micBtn.classList.add('listening');
+      rec.onresult = function (ev) {
+        var text = '';
+        for (var i = 0; i < ev.results.length; i++) {
+          text += ev.results[i][0].transcript;
+        }
+        if (inputEl) inputEl.value = text;
+      };
+      rec.onend = function () {
+        state.listening = false;
+        state.recognition = null;
+        if (micBtn) micBtn.classList.remove('listening');
+        if (inputEl && inputEl.value.trim()) {
+          submitFollowUp(inputEl.value.trim());
+          inputEl.value = '';
+        }
+      };
+      rec.onerror = function () {
+        state.listening = false;
+        state.recognition = null;
+        if (micBtn) micBtn.classList.remove('listening');
+      };
+      rec.start();
+    } catch (e) {
+      state.listening = false;
+      if (micBtn) micBtn.classList.remove('listening');
     }
   }
 
@@ -1214,11 +1392,11 @@
       exp.steps.forEach(function (s, i) {
         var drawn = i < state.revealedCount;
         var active = i === state.revealedCount - 1 && !state.showCheck;
-        state.hudPathEl.appendChild(
-          el('button', {
+        var pathBtn = el(
+          'button',
+          {
             type: 'button',
             class: 'ex-path-item' + (active ? ' on' : drawn ? ' done' : ''),
-            text: (drawn && !active ? '✓ ' : String(i + 1) + '. ') + s.heading,
             onClick: function () {
               if (i >= state.revealedCount) {
                 state.revealedCount = i + 1;
@@ -1228,8 +1406,13 @@
                 focusBox(state.layoutPositions[i]);
               }
             },
-          })
+          },
+          [
+            drawn && !active ? uiIcon('check', 12) : document.createTextNode(String(i + 1) + '. '),
+            document.createTextNode(s.heading),
+          ]
         );
+        state.hudPathEl.appendChild(pathBtn);
       });
     }
 
@@ -1249,7 +1432,7 @@
         var lineNode = isNewest
           ? el('p', { id: 'exLiveLine-' + idx, class: 'ex-board-line' }, [
               el('span', { id: 'exTyped-' + idx, text: '' }),
-              el('span', { class: 'ex-pencil', text: '✏️', 'aria-hidden': 'true' }),
+              el('span', { class: 'ex-pencil', 'aria-hidden': 'true' }, [uiIcon('pencil', 13)]),
             ])
           : boardResult.node;
 
@@ -1280,7 +1463,6 @@
           children.push(buildHandCircle(step.visual.keyword));
         }
 
-        children.push(buildStepPhotoSlot(step, idx));
         children.push(
           el('div', { class: 'ex-item-bar' }, [
             el('button', {
@@ -1308,7 +1490,7 @@
             'div',
             {
               id: 'exNode-' + idx,
-              class: 'ex-node' + (state.selectedStep === idx ? ' selected' : ''),
+              class: 'ex-node ex-tone-' + (idx % 4) + (state.selectedStep === idx ? ' selected' : ''),
               onClick: function (ev) {
                 if (ev.target && ev.target.closest('button')) return;
                 state.selectedStep = state.selectedStep === idx ? -1 : idx;
@@ -1362,6 +1544,32 @@
       }
       state.worldEl.appendChild(checkNode);
     }
+
+    // Warm cream Sticky Note Cheat Sheet (matches reference board)
+    if (state.showCheck || state.revealedCount >= exp.steps.length) {
+      var bullets = el('ul', { class: 'ex-cheat-list' });
+      exp.steps.forEach(function (s) {
+        bullets.appendChild(
+          el('li', { text: s.heading + ': ' + (s.highlight || s.board) })
+        );
+      });
+      state.worldEl.appendChild(
+        el('aside', { id: 'exCheatSheet', class: 'ex-cheat-sheet' }, [
+          el('h4', { text: 'Final Cheat Sheet' }),
+          bullets,
+        ])
+      );
+    }
+
+    // Student follow-up Q&A notes pinned directly on the whiteboard
+    state.qaNotes.forEach(function (note, qi) {
+      state.worldEl.appendChild(
+        el('div', { id: 'exQaNode-' + qi, class: 'ex-qa-node' }, [
+          el('span', { class: 'ex-qa-q', text: note.question }),
+          el('div', { class: 'ex-qa-a', text: note.answer }),
+        ])
+      );
+    });
 
     reflowBoardLayout();
   }
@@ -1493,89 +1701,131 @@
 
     var isBoard = state.phase === 'board' && Boolean(state.explanation);
     state.zoomPillEl.style.display = isBoard ? 'inline-flex' : 'none';
-    state.fitBtnEl.style.display = isBoard ? 'inline-flex' : 'none';
+    if (state.headRightEl) state.headRightEl.style.display = isBoard ? 'flex' : 'none';
+    if (state.titleEl) state.titleEl.style.display = isBoard ? 'none' : 'block';
 
     if (isBoard) {
       state.titleEl.textContent = state.explanation.title;
       state.worldEl = el('div', { class: 'ex-world' });
       state.hudPathEl = el('div', { class: 'ex-hud-path', 'aria-label': "Today's path" });
-      state.stageEl = el('div', { class: 'ex-stage' }, [
+      var hudStack = el('div', { class: 'ex-hud-stack' }, [
         state.hudPathEl,
-        state.isMock ? el('span', { class: 'ex-hud-mock', text: 'Demo replay' }) : null,
-        el('span', { class: 'ex-pan-hint', text: 'Drag to pan · Pinch/+/− zoom' }),
-        state.worldEl,
+        el('div', { class: 'ex-hud-subrow' }, [
+          state.isMock ? el('span', { class: 'ex-hud-mock', text: 'Demo replay' }) : null,
+          el('span', { class: 'ex-pan-hint', text: 'Drag to pan · Pinch/+/− zoom' }),
+        ]),
       ]);
+      state.stageEl = el('div', { class: 'ex-stage' }, [hudStack, state.worldEl]);
       attachStagePan(state.stageEl);
       state.bodyEl.appendChild(state.stageEl);
 
-      state.dockEl = el('div', { class: 'ex-dock' }, [
-        el('div', { class: 'ex-dock-top' }, [
-          el('div', { class: 'ex-dock-avatar' }, [buildTutorAvatar(true, 'Speaking...')]),
-          el('div', { class: 'ex-karaoke' }),
-        ]),
-        el('div', { class: 'ex-dock-controls' }, [
-          el('button', {
-            type: 'button',
-            'data-act': 'play',
-            text: state.playing ? 'Auto: On' : 'Auto: Off',
-            onClick: toggleAutoWrite,
-          }),
-          el('button', {
-            type: 'button',
-            'data-act': 'voice',
-            text: state.speakOn ? 'Voice: On' : 'Voice: Off',
-            onClick: function () {
-              state.speakOn = !state.speakOn;
-              if (!state.speakOn) {
-                stopSpeech();
-                state.voiceDone = true;
-                updateDock(false, 'Muted', null, true);
-              } else {
-                var curIdx = Math.max(0, state.revealedCount - 1);
-                var cur = state.explanation.steps[curIdx];
-                var spans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
-                if (cur) {
-                  spans.forEach(function (s) {
-                    s.classList.remove('on');
-                  });
-                  state.voiceDone = false;
-                  updateDock(true, 'Speaking...', cur.say);
-                  speakSynced(cur.say, spans, function () {
-                    updateDock(false, 'Next ready', cur.say, true);
-                    state.voiceDone = true;
-                    maybeAutoAdvance(curIdx);
-                  });
-                }
-              }
-              updateDockControls();
-            },
-          }),
-          el('button', {
-            type: 'button',
-            text: 'Fit',
-            onClick: fitAllNodes,
-          }),
-          el('button', {
-            type: 'button',
-            class: 'main',
-            'data-act': 'next',
-            text: 'Next step',
-            onClick: function () {
-              if (state.showCheck) {
-                clearBeatTimers();
-                stopSpeech();
-                state.phase = 'compose';
-                state.explanation = null;
-                render();
-              } else {
+      // Build floating bottom-center ASK dock (exact reference layout)
+      var askInput = el('input', {
+        type: 'text',
+        class: 'ex-ask-input',
+        placeholder: 'Ask anything...',
+        'aria-label': 'Ask the tutor a question',
+        maxlength: '240',
+      });
+      var micBtn = el('button', {
+        type: 'button',
+        class: 'ex-mic-btn',
+        'aria-label': 'Speak your question',
+        onClick: function () {
+          toggleVoiceAsk(askInput, micBtn);
+        },
+      }, [uiIcon('mic', 16)]);
+      var sendBtn = el('button', {
+        type: 'submit',
+        class: 'ex-ask-send',
+        'aria-label': 'Send question',
+      }, [uiIcon('send', 15)]);
+      var askForm = el('form', { class: 'ex-ask-form' }, [micBtn, askInput, sendBtn]);
+      askForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var val = askInput.value.trim();
+        if (!val) return;
+        askInput.value = '';
+        submitFollowUp(val);
+      });
+
+      var nudgePop = state.nudgeOpen
+        ? el('div', { class: 'ex-nudge-pop', role: 'menu' }, [
+            el('button', {
+              type: 'button',
+              text: "I'm lost — simpler",
+              onClick: function () {
+                state.nudgeOpen = false;
+                submitFollowUp("I'm lost, explain the current step in a much simpler way with an analogy.");
+              },
+            }),
+            el('button', {
+              type: 'button',
+              text: 'Give an example',
+              onClick: function () {
+                state.nudgeOpen = false;
+                submitFollowUp('Give me one short everyday example of this.');
+              },
+            }),
+            el('button', {
+              type: 'button',
+              text: 'Next step →',
+              onClick: function () {
+                state.nudgeOpen = false;
                 writeNextOnBoard();
-              }
+              },
+            }),
+            el('button', {
+              type: 'button',
+              text: 'Fit entire board',
+              onClick: function () {
+                state.nudgeOpen = false;
+                fitAllNodes();
+                render();
+              },
+            }),
+          ])
+        : null;
+
+      state.dockEl = el('div', { class: 'ex-dock' }, [
+        el('div', { class: 'ex-dock-left' }, [
+          el('button', {
+            type: 'button',
+            class: 'ex-follow-btn',
+            onClick: function () {
+              var idx = Math.max(0, state.revealedCount - 1);
+              if (state.layoutPositions[idx]) focusBox(state.layoutPositions[idx]);
             },
-          }),
+          }, [uiIcon('focus', 13), document.createTextNode('Follow me')]),
+          el('div', { class: 'ex-dock-avatar' }, [buildTutorAvatar(true, 'Speaking...')]),
+        ]),
+        el('div', { class: 'ex-dock-center' }, [
+          el('div', { class: 'ex-karaoke' }),
+          askForm,
+        ]),
+        el('div', { class: 'ex-dock-right' }, [
+          nudgePop,
+          el('button', {
+            type: 'button',
+            class: 'ex-round-btn',
+            'data-act': 'play',
+            'aria-label': state.playing ? 'Pause' : 'Play',
+            onClick: toggleAutoWrite,
+          }, [uiIcon(state.playing ? 'pause' : 'play', 16)]),
+          el('button', {
+            type: 'button',
+            class: 'ex-round-btn',
+            'aria-label': 'Quick replies',
+            onClick: function () {
+              state.nudgeOpen = !state.nudgeOpen;
+              render();
+            },
+          }, [uiIcon('hand', 17)]),
         ]),
       ]);
       state.viewEl.appendChild(state.dockEl);
       renderWorld();
+      applyCamera(false);
       return;
     }
 
@@ -1683,17 +1933,106 @@
       ]
     );
 
-    state.headEl = el('div', { class: 'ex-head' }, [
+    state.headRightEl = el('div', { class: 'ex-head-right', style: 'display:none' }, [
+      el('div', { class: 'ex-mode-seg', role: 'group', 'aria-label': 'Teaching style' }, [
+        el('button', {
+          type: 'button',
+          'data-mode': 'interactive',
+          class: !state.playing ? 'on' : '',
+          text: 'Interactive',
+          onClick: function () {
+            state.playing = false;
+            if (state.advanceTimer) {
+              clearTimeout(state.advanceTimer);
+              state.advanceTimer = null;
+            }
+            updateDockControls();
+          },
+        }),
+        el('button', {
+          type: 'button',
+          'data-mode': 'lecture',
+          class: state.playing ? 'on' : '',
+          text: 'Lecture',
+          onClick: function () {
+            state.playing = true;
+            if (state.boardTypingDone && state.voiceDone) maybeAutoAdvance(state.currentStepIdx);
+            updateDockControls();
+          },
+        }),
+      ]),
+      el('button', {
+        type: 'button',
+        class: 'ex-speed-btn',
+        'data-act': 'speed',
+        'aria-label': 'Speech speed',
+        text: '1×',
+        onClick: function () {
+          var speeds = [0.85, 1, 1.25, 1.5];
+          var next = speeds[(speeds.indexOf(state.speechRate) + 1) % speeds.length];
+          state.speechRate = next;
+          updateDockControls();
+        },
+      }),
       el('button', {
         type: 'button',
         class: 'ex-icon-btn',
-        'aria-label': 'Close Explain it live',
-        text: '‹',
-        onClick: closeView,
+        'data-act': 'mute',
+        style: 'min-width:30px;min-height:30px',
+        'aria-label': 'Mute voice',
+        onClick: function () {
+          state.speakOn = !state.speakOn;
+          if (!state.speakOn) {
+            stopSpeech();
+            state.voiceDone = true;
+            updateDock(false, 'Muted', null, true);
+          } else {
+            var curIdx = Math.max(0, state.revealedCount - 1);
+            var cur = state.explanation && state.explanation.steps[curIdx];
+            var spans = state.dockEl ? state.dockEl.querySelectorAll('.ex-kword') : [];
+            if (cur) {
+              spans.forEach(function (s) {
+                s.classList.remove('on');
+              });
+              state.voiceDone = false;
+              updateDock(true, 'Speaking...', cur.say);
+              speakSynced(cur.say, spans, function () {
+                updateDock(false, 'Next ready', cur.say, true);
+                state.voiceDone = true;
+                maybeAutoAdvance(curIdx);
+              });
+            }
+          }
+          updateDockControls();
+        },
+      }, [uiIcon('volume', 16)]),
+      el('button', {
+        type: 'button',
+        class: 'ex-end-btn',
+        text: 'End',
+        onClick: function () {
+          clearBeatTimers();
+          stopSpeech();
+          state.phase = 'compose';
+          state.explanation = null;
+          state.nudgeOpen = false;
+          render();
+        },
       }),
-      state.titleEl,
-      state.fitBtnEl,
-      state.zoomPillEl,
+    ]);
+
+    state.headEl = el('div', { class: 'ex-head' }, [
+      el('div', { class: 'ex-head-left' }, [
+        el('button', {
+          type: 'button',
+          class: 'ex-icon-btn',
+          'aria-label': 'Close Explain it live',
+          onClick: closeView,
+        }, [uiIcon('back', 18)]),
+        state.titleEl,
+        state.zoomPillEl,
+      ]),
+      state.headRightEl,
     ]);
 
     state.bodyEl = el('div', {
@@ -1736,10 +2075,24 @@
     else upCard.parentNode.appendChild(card);
   }
 
+  var resizeTimer = null;
+  function handleViewportResize() {
+    if (!state.open || state.phase !== 'board' || !state.explanation) return;
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      reflowBoardLayout();
+      var idx = Math.max(0, state.revealedCount - 1);
+      if (state.showCheck) fitAllNodes();
+      else if (state.layoutPositions[idx]) focusBox(state.layoutPositions[idx]);
+    }, 140);
+  }
+
   function init() {
     ensureVoicesLoaded();
     buildOverlay();
     mountHomeEntry();
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', handleViewportResize);
   }
 
   // Let the reel reader draw a card with the same hand-drawn scenes the board

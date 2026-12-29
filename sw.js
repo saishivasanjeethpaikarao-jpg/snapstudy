@@ -1,7 +1,7 @@
-const CACHE = 'snapstudy-v77';
+const CACHE = 'snapstudy-v78';
 const MEDIA = 'snapstudy-media';
 const SHELL = [
-  './', 'index.html', 'app.css', 'app.js', 'sync.js', 'profiles.js', 'manifest.webmanifest', 'data/institutions.json',
+  './', 'index.html', 'app.html', 'pitch.css', 'pitch.js', 'explain.css', 'explain.js', 'app.css', 'app.js', 'sync.js', 'profiles.js', 'manifest.webmanifest', 'data/institutions.json',
   'data/course-c.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png', 'icons/apple-touch-icon.png',
   'fonts/inter-var.woff2', 'fonts/sora-var.woff2',

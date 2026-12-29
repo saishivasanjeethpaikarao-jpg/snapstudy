@@ -1,68 +1,71 @@
 # Build
 
-It is about 10:00. If the repo is not up yet, do step 0 and push it before anything else.
+Snapstudy is a static site at the repo root plus Cloudflare Pages Functions under `functions/api/`. There is no framework, no bundler and no `package.json`. Nothing is compiled: the files in the repo are the files the browser gets, and a push to `main` deploys them as they are.
 
-Gemma returned 503 all night, fifteen probes with no success. Assume it may still be down at 1:00. So build the busy path first: a clean "Gemma is busy, retrying" state and a working retry button. An app that stays up, retries and fails over is a working app. Fighting the 503 is not building.
+The user-facing description is in [README.md](README.md). This file is how the thing is put together and how to run it.
 
-Run the prompts in order, one at a time. Each has a Done line. When it is true, say "next" and go on.
+## What runs where
 
-## Step 0 - repo (by 10:00)
+**In the browser.** `index.html` loads `app.js` (home, upload, reel editor, reader, quiz, course), `explain.js` (the whiteboard lesson), `scene.js` (the drawn scenes), `app.css` and `explain.css`, and `sync.js` with `profiles.js` for optional account and progress sync. `sw.js` caches the shell and the built-in course audio so the app opens offline.
 
-```
-Create a Next.js app (App Router, TypeScript) in this empty repo with one page. Add a .gitignore that ignores .env and .env.local. Add a README.md with one line: Hackcember '26 entry, built with Gemma 4. Commit and push to the public remote. Add nothing else.
-```
+**Text extraction, also in the browser.** PDF through pdf.js (`libs/pdf.min.mjs` plus its worker), PPTX through JSZip reading the slide XML, DOCX through mammoth, and TXT or MD as they are. A photo is never converted to text first: the image itself is sent to the model. Files stay on the device.
 
-Done: public repo with one commit from today, and the default page runs locally.
+**On Cloudflare, as Pages Functions.**
 
-## Step 1 - upload and preview
+| Route | File | What it does |
+| --- | --- | --- |
+| `POST /api/generate` | `functions/api/generate.ts` | Reads a page photo as an image, then writes the reel: style, three cards and one quiz question as one JSON reply |
+| `POST /api/explain` | `functions/api/explain.ts` | Plans a whiteboard lesson of four steps, then the check question |
+| `POST /api/tts` | `functions/api/tts.ts` | Workers AI text-to-speech, Deepgram Aura-2, speaker Athena |
+| `POST /api/chat` | `functions/api/chat.ts` | The study chat: last few turns in, Gemma reply out |
+| `GET /api/quota` | `functions/api/quota.ts` | Whether a key is configured, and the daily allowance the app displays |
+| `GET /api/stock` | `functions/api/stock.ts` | Keyless picture lookup from Openverse, then Wikimedia Commons; not a model |
 
-```
-Build one page. A file input accepting image/*, application/pdf, .pptx and .txt. On select, show the file name, and show an editable textarea holding the extracted text: PDF text extracted with pdfjs-dist, .txt as-is, .pptx from the slide XML. For an image, show the image preview and an optional note box instead, because the image itself is what goes to the model. Add a Generate button that does nothing yet. Mobile first, one column, large tap targets.
-```
+**Models.** Gemma 4 through the Gemini API at `https://generativelanguage.googleapis.com/v1beta`: `gemma-4-26b-a4b-it` first, `gemma-4-31b-it` after the primary's retries fail. The key is read from `env.GEMMA_API_KEY` and sent in the `x-goog-api-key` header, so it never appears in a URL and never reaches the browser. No other model is called anywhere.
 
-Done: on the phone I can pick a PDF or a photo, see the text or the preview, edit the text, and tap Generate.
+## Configuration
 
-## Step 2 - the Gemma call, failover and busy state
+| Name | Where | What |
+| --- | --- | --- |
+| `GEMMA_API_KEY` | Cloudflare secret, or `.dev.vars` locally | Google AI Studio key with Gemma access |
+| `GEMMA_MODEL_PRIMARY` | plain variable | Defaults to `gemma-4-26b-a4b-it` |
+| `GEMMA_MODEL_FALLBACK` | plain variable | Defaults to `gemma-4-31b-it` |
+| `AI` | Workers AI binding | Needed by `/api/tts` only |
 
-```
-Add POST /api/generate. Read GEMMA_MODEL and GEMMA_API_KEY from env, with GEMMA_MODEL defaulting to gemma-4-26b-a4b-it. Send the input to the Gemma 4 API: the corrected text as text, and the uploaded image as inline image data. On 503 or 429 retry the same model twice with 2s and 5s backoff, then retry once with gemma-4-31b-it. If all attempts fail return HTTP 200 with {status:"busy"}. On success return {status:"ok", model, text}. Log which model answered. No other model id may appear anywhere in the code.
-```
+`.dev.vars` is gitignored. `.dev.vars.example` is the file to copy.
 
-Done: a test call from the page returns text and the log shows which model answered. Force both model ids to garbage and the page shows "Gemma is busy" with a Retry button that works.
+## Run it locally
 
-## Step 3 - the reel cards
-
-```
-Make /api/generate return strict JSON: {cards:[{caption}], quiz:{question, options:[four strings], answer_index, explanation}}. Exactly five cards, each caption under 20 words, plain language, one idea per card, no markdown, no emoji. Render the cards as full-height vertical cards the person taps or swipes through, with progress dots and the card number. The loading state says "Gemma is thinking", and if it goes busy it shows the retry message and button.
-```
-
-Done: one PDF page or one photo gives five cards I can page through on the phone.
-
-## Step 4 - quiz and score
-
-```
-After the last card, show the quiz: question, four options, tap to answer, then reveal right or wrong, the correct option, the one-line explanation, and a score screen with the number correct and a New reel button. One screen, no timer, no streaks, no sharing.
-```
-
-Done: I can answer, read the explanation, and start a new reel from the score screen.
-
-## Step 5 - polish and deploy
-
-```
-Deploy to Vercel. Put GEMMA_API_KEY and GEMMA_MODEL in the Vercel project environment settings, not in the repo. Add a README section: what it does, how it works, that it uses Gemma 4 through the Google API, and that AI assistance was used. Check the page at 390px wide: no horizontal scroll, buttons reachable, loading and busy states visible. Remove placeholder text and dead links.
+```bash
+git clone https://github.com/saishivasanjeethpaikarao-jpg/snapstudy.git
+cd snapstudy
+cp .dev.vars.example .dev.vars    # put your Google AI Studio key in GEMMA_API_KEY
+npx wrangler pages dev .
 ```
 
-Done: the deployed URL opens on my phone and the whole flow works from a photo.
+Open the address wrangler prints, at a phone-shaped width. The Workers AI binding only exists on Cloudflare, so locally `/api/tts` answers 503 and AI reels are spoken by the browser's speech instead. The built-in C course plays its own pre-recorded files and is unaffected.
 
-## Fallbacks
+## Deploy
 
-- Gemma still 503 at 1:00: do not keep probing. Keep the busy state correct, and keep one earlier successful response as a replay you label on screen as a replay from a given time. Ask an organiser now whether an outage affects judging, and say so at the demo.
-- PPTX extraction is slow or messy: screenshot the slide and use the image path. That is the demo path anyway.
-- Behind at 1:00: freeze features. Fix only what blocks upload, generate, cards, quiz.
-- Deploy broken late: do not redeploy after 2:30. Keep the last working deploy.
-- Link path: only after the full image flow works, and only before 2:30.
-- Never: add auth or a database to fill time, add a second model, or let the agent rewrite the stack after 1:00.
+Cloudflare Pages, connected to this repo, no build step.
 
-## Demo, three lines
+| Setting | Value |
+| --- | --- |
+| Framework preset | None |
+| Build command | empty |
+| Build output directory | `/` |
+| `GEMMA_API_KEY` | the key, added as a secret |
+| `GEMMA_MODEL_PRIMARY` | `gemma-4-26b-a4b-it` |
+| `GEMMA_MODEL_FALLBACK` | `gemma-4-31b-it` |
+| Workers AI binding | variable name `AI`, service Workers AI |
 
-Photo of a page, corrected text, five cards, one question, the score. Say it is Gemma 4 with failover between two Gemma models, and that the image goes straight to the model. If it is busy on stage, show the retry state and the labeled replay.
+Live site: https://snapstudy-buw.pages.dev/
+
+## Things the code keeps fixed
+
+- **Gemma 4 only.** Two model ids, primary and failover, both overridable by variable. Nothing else answers a study request.
+- **The key stays on the server.** It is read inside the Functions and sent in a header. The client has no key.
+- **A busy model is a state, not an error.** 503 or 429 gets two retries on the primary, then one attempt on the failover, then a clear "Gemma is busy" message with a retry button.
+- **Request ceilings.** About 45 seconds for a photo read, 70 for a reel, 55 for a lesson, with per-attempt timeouts under them.
+- **The output is checked before it is used.** Gemma's reply is parsed with `parseJsonLoose` and repaired once if it is malformed; a reply that still does not parse fails cleanly instead of rendering half a reel.
+- **Voice failure never blocks a reel.** `/api/tts` answers 503 and the app speaks with the device voice. Hinglish is refused server-side for the same reason: the Aura-2 model is English-only.

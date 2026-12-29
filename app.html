@@ -32,6 +32,9 @@
         <label class="btn" style="margin-top:14px;cursor:pointer;background:#0071e3;color:#fff;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 22px">Choose a file or photo<input id="fileIn" type="file" accept="image/*,.pdf,.pptx,.docx,.txt,.md" hidden></label>
         <div class="steps" id="upSteps" hidden><span data-s="1">1 Reading file</span><span data-s="2">2 Making cards</span><span data-s="3">3 Ready</span></div>
         <div class="note">Photo, PDF, PPTX, DOCX, TXT, MD.</div>
+        <div class="ortopic"><span>or type a topic</span></div>
+        <div class="sbox" style="margin-top:8px"><input id="topicIn" placeholder="e.g. Ohm's law, osmosis, the Mughal empire" aria-label="Type a topic to make reels from" maxlength="80"></div>
+        <button class="btn" id="topicGo" style="margin-top:10px;min-height:48px;width:100%">Make reels from this topic</button>
         <div id="parseMsg" aria-live="polite"></div>
       </div>
       <div id="contCard"></div>

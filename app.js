@@ -744,6 +744,38 @@ async function askChat(preset){
  refreshQuota();paintChips();
  chatBusy=false;$('#askGo').disabled=false;
 }
+// A topic typed on the home card takes the same road as a file: one AI call,
+// the same maker, the same quiz.
+function reelsFromTopic(){
+ const box=$('#topicIn'),btn=$('#topicGo');
+ const topic=String((box&&box.value)||'').trim();
+ if(topic.length<3){setMsg('#parseMsg','Type a topic first, at least three letters.');if(box)box.focus();return}
+ btn.disabled=true;btn.textContent='Writing reels\u2026';
+ setMsg('#parseMsg','');
+ aiCounter('Writing your reels');
+ aiPostRetry({topic,u:aiUid()},90000)
+  .then(r=>{
+   aiStopCounter();
+   btn.disabled=false;btn.textContent='Make reels from this topic';
+   if(!r.ok){
+    if(r.reason==='limited'){aiBusyRetry(null,'limited',r.d);return}
+    aiBusyRetry(null,r.reason==='unreadable'?'unreadable':'busy');
+    return;
+   }
+   const d=r.d||{};
+   const cards=(d.cards||[]).map(c=>({title:String(c.title||'').slice(0,80),script:String(c.script||''),vis:c.vis||null,keys:c.keys||null,scene:c.scene||null}));
+   const quiz=(d.quiz||[]).map(x=>({question:String(x.question||''),options:(x.options||[]).map(String).slice(0,4),answer:x.answer|0,explain:String(x.explain||'')}));
+   if(!cards.length){setMsg('#parseMsg','No reels came back for that topic. Try a shorter one.');return}
+   if(box)box.value='';
+   refreshQuota();
+   showMaker(cards,topic,quiz,true,d.style);
+  })
+  .catch(()=>{
+   aiStopCounter();btn.disabled=false;btn.textContent='Make reels from this topic';
+   setMsg('#parseMsg','Could not make reels from that topic. Try again.');
+  });
+}
+
 function reelsFromChat(q,btn){
  btn.disabled=true;btn.textContent='Making reels\u2026';
  const topic=String(q).slice(0,200);
@@ -1755,6 +1787,8 @@ OBE.addEventListener('touchend',e=>{if(obx0==null)return;if(!(OB[obi]&&OB[obi].p
 wireFlash();
 $('#searchIn').oninput=e=>runSearch(e.target.value);
 $('#searchIn').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+$('#topicGo').onclick=reelsFromTopic;
+$('#topicIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();reelsFromTopic()}});
 $('#fileIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const ok=await ssDialog('Your file text is sent to Google (Gemma) to make reels. Don\'t upload private or sensitive documents.',[{t:'Continue',v:1},{t:'Cancel',v:0,alt:1}]);if(ok)handleFile(f)};
 $('#askGo').onclick=()=>askChat();
 $('#askIn').onkeydown=e=>{if(e.key==='Enter')askChat()};

@@ -22,7 +22,8 @@ const DEFAULT_PRIMARY = 'gemma-4-26b-a4b-it';
 const DEFAULT_FALLBACK = 'gemma-4-31b-it';
 
 const ROUNDS = 3;
-const BUDGET_MS = 25000;
+const BUDGET_MS = 55000;
+const ATTEMPT_MS = 25000;
 
 // ---------- types ----------
 
@@ -180,17 +181,30 @@ async function callGenerateContent(options: {
   };
   if (options.jsonMode) generationConfig.responseMimeType = 'application/json';
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': options.apiKey,
-    },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: options.parts }],
-      generationConfig,
-    }),
-  });
+  // A hung request must not hold the whole lesson open: give this attempt a
+  // ceiling, then treat it as busy so the loop can move on and answer.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ATTEMPT_MS);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': options.apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: options.parts }],
+        generationConfig,
+      }),
+    });
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') throw new GemmaError('busy', 'attempt timed out');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 
   let body: GenerateResponse | null = null;
   try {

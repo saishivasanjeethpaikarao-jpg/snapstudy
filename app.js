@@ -807,14 +807,17 @@ function compareSVG(N){
  return `<div class="vis vdg vdgcmp"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Comparison"><path class="dga" d="M${bw+8} ${16+bh/2} L ${W-bw-8} ${16+bh/2}"/>${box(8,N[0],'\u2715','bad')}${box(W-bw-8,N[1]||N[0],'\u2713','good')}</svg></div>`;
 }
 function radialSVG(N){
- const W=300,H=250,cx=W/2,cy=H/2;
- const spokes=N.slice(1,5),r=86;
+ const W=340,H=280,cx=170,cy=140,r=112,bw=100,bh=40;
+ const spokes=N.slice(1,5);
  const pos=spokes.map((_,i)=>{const a=(-Math.PI/2)+(i*2*Math.PI/Math.max(spokes.length,1));return {x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r};});
+ const box=(x,y,w,nd,cls)=>`<g class="dgn ${cls||''}"><rect x="${x}" y="${y}" width="${w}" height="${bh}" rx="13"/>`+
+  (nd.g?`<g class="dgi" transform="translate(${x+8},${y+8})">${GLYPH[nd.g]}</g>`:'')+
+  `<text x="${x+w/2+(nd.g?10:0)}" y="${y+bh/2+5}" text-anchor="middle">${esc(nd.t)}</text></g>`;
  let lines=pos.map(q=>`<path class="dga" marker-end="url(#dgah)" d="M${cx} ${cy} L ${q.x} ${q.y}"/>`).join('');
- let nodes=`<g class="dgn"><rect x="${cx-58}" y="${cy-24}" width="116" height="48" rx="14"/>${N[0].g?`<g class="dgi" transform="translate(${cx-52},${cy-12})">${GLYPH[N[0].g]}</g>`:''}<text x="${cx+(N[0].g?10:0)}" y="${cy+5}" text-anchor="middle">${esc(N[0].t)}</text></g>`;
- pos.forEach((q,i)=>{const nd=spokes[i];nodes+=`<g class="dgn" style="animation-delay:${(.12+i*.14).toFixed(2)}s"><rect x="${q.x-56}" y="${q.y-22}" width="112" height="44" rx="14"/>${nd.g?`<g class="dgi" transform="translate(${q.x-50},${q.y-12})">${GLYPH[nd.g]}</g>`:''}<text x="${q.x+(nd.g?10:0)}" y="${q.y+5}" text-anchor="middle">${esc(nd.t)}</text></g>`;});
+ let nodes=box(cx-64,cy-bh/2,128,N[0],'')+pos.map((q,i)=>box(q.x-bw/2,q.y-bh/2,bw,spokes[i],` style="animation-delay:${(.12+i*.14).toFixed(2)}s"`)).join('');
  return `<div class="vis vdg vdgrad"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Radial diagram"><defs><marker id="dgah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--d,#9fd0ff)"/></marker></defs>${lines}${nodes}</svg></div>`;
 }
+
 function diagramSVG(nodes,edges,layout){
  const N=(nodes||[]).map(x=>{if(x&&typeof x==='object')return {t:String(x.t||x.label||'').slice(0,38),g:GLYPH[x.g]?x.g:''};return {t:String(x||'').slice(0,38),g:''};}).filter(x=>x.t).slice(0,6);
  if(layout==='compare'&&N.length>=2)return compareSVG(N);

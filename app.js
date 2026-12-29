@@ -468,9 +468,12 @@ async function parseImage(file){
  const ph=await shrinkPhoto(file);
  const b64=ph.b64,mime=ph.mime;
  if(!b64)throw new Error('Could not read that photo.');
- setMsg('#parseMsg','<span class="spin"></span>Reading your photo\u2026');
- const {ok,d}=await aiPost({mode:'extract',imageBase64:b64,mimeType:mime},75000);
- if(!ok&&d.error==='busy')throw new Error('busy');
+ aiCounter('Reading your photo');
+ const r=await aiPostRetry({mode:'extract',imageBase64:b64,mimeType:mime},75000);
+ aiStopCounter();
+ const ok=r.ok,d=r.d;
+ if(!ok&&r.reason==='busy')throw new Error('busy');
+ if(!ok&&r.reason==='unreadable')throw new Error('ai');
  if(!ok||!d.text){throw new Error(d.message||'That photo could not be read. Try a sharper one, or a PDF of the page.')}
  const paras=String(d.text).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);
  if(!paras.length)throw new Error('That photo did not have readable text. Try a sharper one.');
@@ -491,8 +494,38 @@ async function aiPost(body,timeoutMs){
  }catch(e){return {ok:false,status:0,d:{error:'busy'}}}
  finally{clearTimeout(t)}
 }
-function aiBusyRetry(file){
- setMsg('#parseMsg','Gemma is busy right now. <button class="btn s" id="aiRetry" style="margin-top:10px">Try again</button>');
+let AI_T=null,AI_T0=0,AI_STATE='',AI_RETRY='';
+function aiRender(){
+ const box=$('#parseMsg');if(!box)return;
+ const s=Math.round((Date.now()-AI_T0)/1000);
+ box.innerHTML='<div class="msg"><span class="spin"></span>'+esc(AI_STATE)+'\u2026 '+s+'s'+
+  (AI_RETRY?' \u2014 Gemma is busy, retrying ('+esc(AI_RETRY)+')':(s>20?' \u2014 Gemma is slow right now, still working':''))+'</div>';
+}
+function aiCounter(msg){AI_STATE=msg||'Writing your reels';AI_RETRY='';AI_T0=Date.now();clearInterval(AI_T);AI_T=setInterval(aiRender,1000);aiRender()}
+function aiStopCounter(){clearInterval(AI_T);AI_T=null;AI_RETRY=''}
+function aiRetryWait(i,tries){AI_RETRY=i+' of '+tries;aiRender()}
+// One tap should ride out a one-minute busy burst: try three times, short
+// jittered gap, live counter running the whole way.
+async function aiPostRetry(body,timeoutMs){
+ const tries=3;let last={ok:false,status:0,d:{error:'busy'}},reason='busy';
+ for(let i=1;i<=tries;i++){
+  last=await aiPost(body,timeoutMs);
+  const err=(last.d&&last.d.error)||'';
+  const busy=!last.ok&&(last.status===0||last.status===503||last.status===429||err==='busy');
+  const unreadable=!last.ok&&!busy;
+  if(last.ok&&last.d&&(Array.isArray(last.d.cards)||last.d.text!==undefined)){AI_RETRY='';return {ok:true,d:last.d,reason:''}}
+  reason=busy?'busy':(err==='cap'?'cap':'unreadable');
+  if(reason==='cap')return {ok:false,d:last.d,reason:'cap'};
+  if(i<tries){aiRetryWait(i,tries-1);await new Promise(r=>setTimeout(r,3800+Math.random()*1800))}
+ }
+ AI_RETRY='';
+ return {ok:false,d:last.d,reason:reason};
+}
+function aiBusyRetry(file,reason){
+ const msg=reason==='unreadable'
+  ?'Gemma answered with something we could not read. <button class="btn s" id="aiRetry" style="margin-top:10px">Try again</button>'
+  :'Gemma is busy right now. <button class="btn s" id="aiRetry" style="margin-top:10px">Try again</button>';
+ setMsg('#parseMsg',msg);
  const b=$('#aiRetry');if(b)b.onclick=()=>{setMsg('#parseMsg','');handleFile(file)};
 }
 function setStep(n){const w=$('#upSteps');w.hidden=false;w.querySelectorAll('span').forEach(s=>{const k=+s.dataset.s;s.className=k<n?'ok':k===n?'on':''})}
@@ -523,25 +556,27 @@ async function handleFile(file){
   const name=file.name.replace(/\.[^.]+$/,'');
   const chunks=chunkForAI(raw);
   $('#upSteps').hidden=true;
-  setMsg('#parseMsg','<span class="spin"></span>Writing your reels\u2026 <span id="aiProg"></span><br><small>The photo or file goes to Google (Gemma), which reads it and writes the reels.</small>');
   const cards=[];let quiz=[];
-  const t0=Date.now();
-  const busyT=setInterval(()=>{const box=$('#parseMsg');if(box&&!cards.length){const s=Math.round((Date.now()-t0)/1000);box.innerHTML='<div class="msg"><span class="spin"></span>Writing your reels\u2026 '+s+'s'+(s>20?' \u2014 Gemma is slow right now, still working':'')+'</div>'}},1000);
+  aiCounter('Writing your reels');
   for(let i=0;i<chunks.length;i++){
-   const pr=$('#aiProg');if(pr)pr.textContent=chunks.length>1?'(part '+(i+1)+' of '+chunks.length+')':'';
-   const {ok,d}=await aiPost({text:chunks[i],name,u:aiUid()},75000);
-   if(!ok||!Array.isArray(d.cards)){if(d.error==='cap'&&cards.length)break;if(d.error==='cap')throw new Error('cap');throw new Error(d.error==='busy'?'busy':'ai')}
-   cards.push(...d.cards);quiz=quiz.concat(Array.isArray(d.quiz)?d.quiz:[]);
+   AI_STATE=chunks.length>1?'Writing your reels (part '+(i+1)+' of '+chunks.length+')':'Writing your reels';
+   const r=await aiPostRetry({text:chunks[i],name,u:aiUid()},75000);
+   if(!r.ok||!Array.isArray(r.d.cards)){
+    if(r.reason==='cap'&&cards.length)break;
+    if(r.reason==='cap')throw new Error('cap');
+    throw new Error(r.reason==='busy'?'busy':'ai');
+   }
+   cards.push(...r.d.cards);quiz=quiz.concat(Array.isArray(r.d.quiz)?r.d.quiz:[]);
    if(cards.length>=40)break;
   }
-  clearInterval(busyT);
+  aiStopCounter();
   setMsg('#parseMsg','');
   refreshQuota();
   showMaker(cards.slice(0,40),name,quiz.slice(0,5));
- }catch(e){try{clearInterval(busyT)}catch(x){}$('#upSteps').hidden=true;
+ }catch(e){aiStopCounter();$('#upSteps').hidden=true;
   if(e&&e.message==='cap')setMsg('#parseMsg','Today\'s free AI limit is reached. It resets tomorrow; the built-in course and your saved reels keep working.');
-  else if(e&&e.message==='busy')aiBusyRetry(file);
-  else if(e&&e.message==='ai')aiBusyRetry(file);
+  else if(e&&e.message==='busy')aiBusyRetry(file,'busy');
+  else if(e&&e.message==='ai')aiBusyRetry(file,'unreadable');
   else{const m=String((e&&e.message)||'');
    const rawErr=/is not a function|is not iterable|Cannot read|undefined is not|null is not|Unexpected token|JSON/.test(m);
    setMsg('#parseMsg',rawErr?'Something went wrong while reading that file. Try again, or use a different file.':esc(m||'Could not read this file.'))}}

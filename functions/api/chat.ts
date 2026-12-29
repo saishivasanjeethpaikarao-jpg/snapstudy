@@ -83,14 +83,20 @@ function textFromResponse(body: GenerateResponse | null): string {
     .trim();
 }
 
+const CHAT_BUDGET_MS = 45000;
+const CHAT_ATTEMPT_MS = 30000;
+
 async function callModel(options: { apiKey: string; model: string; prompt: string }): Promise<{ status: number; body: GenerateResponse | null }> {
   const url = API_ROOT + '/models/' + encodeURIComponent(options.model) + ':generateContent';
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), CHAT_ATTEMPT_MS);
   const res = await fetch(url, {
+    signal: ctl.signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': options.apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: options.prompt }] }],
-      generationConfig: { maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'minimal' } },
+      generationConfig: { maxOutputTokens: 700, thinkingConfig: { thinkingLevel: 'minimal' } },
     }),
   });
   let body: GenerateResponse | null = null;
@@ -98,6 +104,8 @@ async function callModel(options: { apiKey: string; model: string; prompt: strin
     body = (await res.json()) as GenerateResponse;
   } catch (error) {
     body = null;
+  } finally {
+    clearTimeout(timer);
   }
   return { status: res.status, body };
 }
@@ -134,9 +142,9 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
 
   // Same shape as the reel path: walk every Gemma model, round after round,
   // with backoff, until the budget runs out.
-  for (let round = 0; round < 4 && Date.now() - started < 20000; round++) {
+  for (let round = 0; round < 4 && Date.now() - started < CHAT_BUDGET_MS; round++) {
   for (const model of models(env)) {
-    if (Date.now() - started > 20000) break;
+    if (Date.now() - started > CHAT_BUDGET_MS) break;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const result = await callModel({ apiKey, model, prompt });
@@ -161,7 +169,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
         break;
       } catch (error) {
         lastStatus = 503;
-        lastMessage = (error as Error).message || 'network';
+        lastMessage = (error as Error).name === 'AbortError' ? 'attempt timed out' : (error as Error).message || 'network';
         await sleep(300);
       }
     }

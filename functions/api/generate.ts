@@ -133,27 +133,41 @@ async function callGenerateContent(options: {
   model: string;
   parts: Part[];
   jsonMode: boolean;
+  maxOutputTokens?: number;
 }): Promise<{ status: number; body: GenerateResponse | null }> {
   const url = API_ROOT + '/models/' + encodeURIComponent(options.model) + ':generateContent';
 
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 1600,
+    maxOutputTokens: options.maxOutputTokens || 1600,
     thinkingConfig: { thinkingLevel: 'minimal' },
   };
   if (options.jsonMode) generationConfig.responseMimeType = 'application/json';
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      // The key travels in the header only. Never in the URL.
-      'x-goog-api-key': options.apiKey,
-    },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: options.parts }],
-      generationConfig,
-    }),
-  });
+  // A slow model must not hold the whole request open: give this attempt 30
+  // seconds, then treat it as busy and let the caller try the next model.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ATTEMPT_MS);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        // The key travels in the header only. Never in the URL.
+        'x-goog-api-key': options.apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: options.parts }],
+        generationConfig,
+      }),
+    });
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') throw new GemmaError('busy', 'attempt timed out');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 
   let body: GenerateResponse | null = null;
   try {
@@ -327,7 +341,8 @@ async function askAboutImage(options: {
 // until the budget runs out. Gemma 4 returns 503 "high demand" in bursts, so a
 // single pass over the models is not enough to ride one out.
 const ROUNDS = 6;
-const BUDGET_MS = 25000;
+const BUDGET_MS = 45000;
+const ATTEMPT_MS = 30000;
 
 function roundBackoff(round: number): number {
   return Math.min(600 * Math.pow(2, round), 4000) + Math.floor(Math.random() * 400);
@@ -343,6 +358,7 @@ async function askText(options: {
   apiKey: string;
   instruction: string;
   jsonMode: boolean;
+  maxOutputTokens?: number;
 }): Promise<GenerateResponse> {
   const chain = models(options.env);
   const started = Date.now();
@@ -356,6 +372,7 @@ async function askText(options: {
           apiKey: options.apiKey,
           model,
           jsonMode: options.jsonMode,
+          maxOutputTokens: options.maxOutputTokens,
           parts: [{ text: options.instruction }],
         });
       } catch (error) {
@@ -523,6 +540,13 @@ function validateReel(raw: unknown): ValidationResult {
       if (!caption) continue;
       cards.push({ title: cleanString(card.title, 60), caption });
     }
+  }
+  // keep the set to three cards even when the model writes more
+  if (cards.length > 3) cards.length = 3;
+  for (const card of cards) {
+    if (card.script.length > 200) card.script = card.script.slice(0, 197).replace(/[\s,.;]+$/, '') + '.';
+    const vis = card.vis as Record<string, unknown> | undefined;
+    if (vis && Array.isArray(vis.items) && vis.items.length > 3) vis.items = vis.items.slice(0, 3);
   }
   if (cards.length < 2) problems.push('needs at least 2 usable cards, got ' + cards.length);
   if (cards.length > 7) cards.length = 7;
@@ -720,21 +744,16 @@ function appInstruction(kind: 'text' | 'topic', source: string): string {
   return [
     head,
     'Return JSON only, in exactly this shape:',
-    '{"cards":[{"title":"3-6 word heading","script":"2-3 short spoken sentences, max 280 characters","vis":{"type":"list","items":["short point","short point","short point"]}}],"quiz":[{"question":"one question","options":["a","b","c","d"],"answer":0,"explain":"one sentence"}]}',
+    '{"cards":[{"title":"3-5 word heading","script":"one or two very short spoken sentences","vis":{"type":"list","items":["point","point"]}}],"quiz":[{"question":"one short question","options":["a","b","c","d"],"answer":0,"explain":"one short sentence"}]}',
     'Rules:',
-    '- exactly 5 cards.',
+    '- exactly 3 cards.',
     '- Each card teaches one idea and is understood when heard, not read.',
-    '- Each script is at most two short sentences, 200 characters at most.',
+    '- Each script is one short sentence, or two very short ones. 140 characters at most.',
     '- Plain simple English. No markdown, no emoji, no numbering inside the text.',
-    '- Every card needs a vis object. Use the type that fits the idea:',
-    '  {"type":"list","items":[3-5 short points]}',
-    '  {"type":"process","items":[3-5 steps in order]}',
-    '  {"type":"comparison","a":"left label","b":"right label","left":[1-3 points],"right":[1-3 points]}',
-    '  {"type":"formula","formula":"short formula","note":"what it means"}',
-    '  {"type":"code","code":["line 1","line 2","line 3"]}',
+    '- Every card needs a vis object. Use one of these three, nothing else:',
+    '  {"type":"list","items":["point","point","point"]}  (at most 3 points, each under 6 words)',
     '  {"type":"keyword","keyword":"one key term"}',
-    '  {"type":"timeline","events":[{"when":"1972","what":"what happened"}]}',
-    '  {"type":"equation","steps":["step 1","step 2"],"note":"optional"}',
+    '  {"type":"formula","formula":"short formula","note":"what it means"}',
     '- exactly 1 quiz question, with exactly 4 options. "answer" is the 0-based index of the correct option.',
     '- "explain" says why the answer is right, in one sentence.',
     '- Facts must come from the ' + (kind === 'text' ? 'material below' : 'topic only') + '.',
@@ -796,7 +815,8 @@ async function appReelResponse(options: {
   topic: string;
 }): Promise<Response> {
   const source = (options.text || options.topic).slice(0, 12000);
-  if (source.length < 12) {
+  const minLength = options.text ? 12 : 2;
+  if (source.trim().length < minLength) {
     return json({ error: 'bad_input', message: 'There is not enough here to make a reel.' }, 400);
   }
 
@@ -807,7 +827,15 @@ async function appReelResponse(options: {
 
   try {
     const instruction = appInstruction(options.text ? 'text' : 'topic', source);
-    const first = await askText({ env: options.env, apiKey: options.apiKey, instruction, jsonMode: true });
+    // Three short cards and one quiz fit comfortably in 700 tokens; anything
+    // more just makes Gemma talk longer and the student wait.
+    const first = await askText({
+      env: options.env,
+      apiKey: options.apiKey,
+      instruction,
+      jsonMode: true,
+      maxOutputTokens: 700,
+    });
     const firstRaw = textFromResponse(first);
     const firstParsed = parseJsonLoose(firstRaw);
     let checked = firstParsed
@@ -820,6 +848,7 @@ async function appReelResponse(options: {
         apiKey: options.apiKey,
         jsonMode: true,
         instruction: APP_REPAIR_INSTRUCTION + '\n\nText to fix:\n' + firstRaw.slice(0, 6000),
+        maxOutputTokens: 700,
       });
       const repaired = parseJsonLoose(textFromResponse(repair));
       checked = repaired

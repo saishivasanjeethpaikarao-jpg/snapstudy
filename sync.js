@@ -6,8 +6,19 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signI
 import { getFirestore, initializeFirestore, doc, getDoc, setDoc, deleteDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { initProfiles, renderProfileSection, deletePublicProfile } from './profiles.js';
 
+// The web key comes from the deployment, not from this file: a public repo is
+// not the place for it, and rotating it should not need a commit. Everything
+// else here is the public Firebase config.
+let FIREBASE_KEY = '';
+try {
+  const res = await fetch('/api/firebase-config', { cache: 'no-store' });
+  if (res.ok) FIREBASE_KEY = String((await res.json()).apiKey || '');
+} catch (e) {
+  FIREBASE_KEY = '';
+}
+
 const app = initializeApp({
-  apiKey: 'AIzaSyDWY9f0vverZpYPRRE1KkPtpple4DKvclw',
+  apiKey: FIREBASE_KEY || 'not-configured',
   authDomain: 'snapstudy-22a2f.firebaseapp.com',
   projectId: 'snapstudy-22a2f',
   appId: '1:719815339974:web:fb7e4d3912d65b27d34cc7'
